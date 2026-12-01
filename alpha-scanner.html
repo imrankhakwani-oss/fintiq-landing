@@ -124,6 +124,7 @@
   .scorecard-row .stat-chip .lbl { font-size: 12px; }
   @media (max-width: 600px) { .scorecard-row { gap: 6px; } .scorecard-row .stat-chip { padding: 8px; } .scorecard-row .stat-chip .val { font-size: 16px; } .scorecard-row .stat-chip .lbl { font-size: 10.5px; } }
   .sector-tag { font-size: 12px; color: var(--muted); }
+  .scan-activity { font-size: 13px; color: var(--muted); line-height: 1.6; margin: -12px 0 22px; }
   .stage-tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px dashed var(--border); color: var(--muted); }
   .stage-tag.stage-3 { border-style: solid; }
   .closed-tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); color: var(--muted); }
@@ -497,6 +498,8 @@
     </div>
   </div>
 
+  <div class="scan-activity" id="scan-activity" style="display:none"></div>
+
   <!-- How it works + track record (v2) -->
   <details class="disclaimer method-box" id="v2-method" style="display:none">
     <summary>How a company gets here</summary>
@@ -741,8 +744,8 @@ async function loadStatus() {
     const r = await fetch(`${API}/alpha-scanner/status`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) return;
     const d = await r.json();
-    document.getElementById('stat-universe').textContent = (d.universe_size || 0).toLocaleString();
     if (!window._v2on) {
+      document.getElementById('stat-universe').textContent = (d.universe_size || 0).toLocaleString();
       document.getElementById('stat-active').textContent = (d.active_signals || 0).toLocaleString();
       document.getElementById('stat-new').textContent    = (d.new_last_24h || 0).toLocaleString();
     }
@@ -884,6 +887,21 @@ async function renderFeedV2() {
     : '<div class="empty-state"><div class="empty-state-icon">🔍</div><h3>No signals match</h3></div>';
 }
 
+// Shows that checks are running even on days when nothing new qualifies.
+function renderActivity(d) {
+  const el = document.getElementById('scan-activity'); if (!el) return;
+  const hist = d.run_history || (d.last_run ? [d.last_run] : []);
+  const lastDaily = [...hist].reverse().find(r => r.mode === 'daily');
+  const lastFull = [...hist].reverse().find(r => r.mode === 'full');
+  const when = r => new Date(r.started).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const parts = [];
+  if (lastDaily) parts.push(`<strong>Last daily check:</strong> ${when(lastDaily)} — ${lastDaily.scored} companies with new SEC filings re-checked, ${lastDaily.new} added, ${lastDaily.closed ?? 0} removed.`);
+  if (lastFull) parts.push(`<strong>Last full sweep:</strong> ${when(lastFull)} — ${Number(lastFull.scored).toLocaleString()} companies, ${lastFull.new} added, ${lastFull.closed ?? 0} removed.`);
+  parts.push('New names arrive mostly in reporting seasons (quarterly results: roughly late Apr–mid May, late Jul–mid Aug, late Oct–mid Nov; annual reports: Feb–Mar). Quiet days in between are normal.');
+  el.innerHTML = parts.join('<br>');
+  el.style.display = '';
+}
+
 async function loadScorecard() {
   try {
     const r = await fetch(`${API}/alpha-scanner/v2/scorecard`, { signal: AbortSignal.timeout(8000) });
@@ -913,9 +931,14 @@ async function loadSignalsV2() {
     document.getElementById('filter-bar-v1').style.display = 'none';
     document.getElementById('filter-bar-v2').style.display = '';
     document.getElementById('v2-method').style.display = '';
+    document.getElementById('stat-universe').textContent = d.universe_scored ? d.universe_scored.toLocaleString() : '~8,000';
+    document.getElementById('stat-universe').nextElementSibling.textContent = 'Companies checked each week';
     document.getElementById('stat-active').textContent = _v2Signals.length.toLocaleString();
+    document.getElementById('stat-active').nextElementSibling.textContent = 'On the list now';
     document.getElementById('stat-new').textContent =
-      _v2Signals.filter(x => (Date.now() - new Date(x.first_seen)) / 864e5 <= 1).length.toLocaleString();
+      _v2Signals.filter(x => (Date.now() - new Date(x.first_seen)) / 864e5 <= 7).length.toLocaleString();
+    document.getElementById('stat-new').nextElementSibling.textContent = 'Added in last 7 days';
+    renderActivity(d);
     document.getElementById('last-run').textContent = d.last_run?.started ? 'Updated ' + fmtDate(d.last_run.started) : 'Live';
     renderFeedV2();
     loadScorecard();
