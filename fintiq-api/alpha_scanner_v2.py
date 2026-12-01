@@ -801,9 +801,19 @@ def run(mode: str = "daily", anthropic_key: str = "", ciks: list[int] | None = N
     explained = explain_queue(conn, anthropic_key)
     tracked = update_track_record(conn)
     _meta_set(conn, "last_daily_run", date.today().isoformat())
-    _meta_set(conn, "last_run_summary", json.dumps({"mode": mode, "scored": scored, "new": new, "closed": closed,
-                                                     "explained": explained, "tracked": tracked,
-                                                     "started": started.isoformat()}))
+    summary = {"mode": mode, "scored": scored, "new": new, "closed": closed,
+               "explained": explained, "tracked": tracked, "started": started.isoformat(),
+               "finished": datetime.now(timezone.utc).isoformat()}
+    _meta_set(conn, "last_run_summary", json.dumps(summary))
+    # keep a short history so the page can show that daily checks are running on quiet days
+    try:
+        hist = json.loads(_meta_get(conn, "run_history", "[]") or "[]")
+    except Exception:
+        hist = []
+    hist = (hist + [summary])[-30:]
+    _meta_set(conn, "run_history", json.dumps(hist))
+    if mode == "full":
+        _meta_set(conn, "universe_scored", str(scored))
     conn.commit(); conn.close()
     return {"mode": mode, "companies_scored": scored, "new_signals": new, "signals_closed": closed,
             "explanations_written": explained, "track_record_points": tracked}
@@ -833,8 +843,14 @@ def list_signals(status: str = "active", limit: int = 200) -> dict:
         })
     out.sort(key=lambda s: (-s["signal_count"], s["price_vs_3y_high"] or 1))
     summary = json.loads(_meta_get(conn, "last_run_summary", "{}") or "{}")
+    try:
+        history = json.loads(_meta_get(conn, "run_history", "[]") or "[]")[-14:]
+    except Exception:
+        history = []
+    universe = int(_meta_get(conn, "universe_scored", "0") or 0) or None
     conn.close()
-    return {"signals": out, "total": len(out), "last_run": summary,
+    return {"signals": out, "total": len(out), "last_run": summary, "run_history": history,
+            "universe_scored": universe,
             "rules": {"market_cap": [MIN_MCAP, MAX_MCAP], "min_revenue": MIN_REVENUE,
                       "max_price_vs_3y_high": MAX_PRICE_VS_HI}}
 
