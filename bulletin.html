@@ -172,6 +172,16 @@ nav#mainNav{position:fixed;top:0;left:0;right:0;z-index:100;display:flex;align-i
 .high-dot{background:var(--red)}.med-dot{background:#eab308}
 
 /* ── COLLAPSIBLE CARDS ── */
+.res-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:18px}
+.res-card{background:var(--card,#0f1c33);border:1px solid rgba(255,255,255,.08);border-left:3px solid #22c55e;border-radius:10px;padding:12px 14px}
+.res-card.cb{border-left-color:#a78bfa}.res-card.earn{border-left-color:#38bdf8}
+.res-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:8px}
+.res-name{font-weight:700;font-size:13px}.res-name small{font-weight:600;color:var(--muted2);font-size:11px}
+.res-date{font-size:11px;color:var(--muted2);white-space:nowrap}
+.res-row{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.res-cell label{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted2)}
+.res-cell b{font-size:14px}.res-cell.act b{font-size:15px;color:#fff}
+.res-ai{font-size:12px;color:var(--muted2);margin-top:6px;line-height:1.45}
 .drivers-row{column-count:3;column-gap:10px}
 .drv-card{background:var(--card);border:1px solid var(--border2);border-radius:10px;overflow:hidden;cursor:pointer;break-inside:avoid;margin-bottom:10px}
 @media(max-width:768px){.drivers-row{column-count:2}}
@@ -614,6 +624,12 @@ footer a{color:var(--muted);text-decoration:none}footer a:hover{color:var(--gold
   <div class="sec-head"><h2>Top Movers &amp; Losers</h2><div class="sec-rule"></div></div>
   <div class="movers-container" id="moversRow"></div>
 
+  <!-- JUST RELEASED -->
+  <div id="resultsSection" style="display:none">
+    <div class="sec-head"><h2>Just Released — Last 5 Days</h2><div class="sec-rule"></div></div>
+    <div class="res-grid" id="resultsGrid"></div>
+  </div>
+
   <!-- EVENT RADAR -->
   <div class="sec-head"><h2>Event Radar — Next 7 Days</h2><div class="sec-rule"></div></div>
   <div class="event-chips" id="eventChips"></div>
@@ -1036,6 +1052,31 @@ function renderEvents(events){
   }).join('');
 }
 
+// ── Just Released (actual results) ─────────────────────────────────────
+function renderResults(results){
+  const sec=document.getElementById('resultsSection'), el=document.getElementById('resultsGrid');
+  if(!sec||!el) return;
+  if(!results||!results.length){sec.style.display='none';return;}
+  sec.style.display='';
+  const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  el.innerHTML=results.map(r=>{
+    const dt=(r.date||'').split('-'); const dstr=dt.length===3?`${parseInt(dt[2],10)} ${MON[parseInt(dt[1],10)-1]}`:'';
+    const cls=r.kind==='central_bank'?'cb':r.kind==='earnings'?'earn':'';
+    const sur=r.surprise?`<div class="res-cell"><label>Surprise</label><b style="color:${String(r.surprise).startsWith('-')?'#ef4444':'#22c55e'}">${r.surprise}</b></div>`:'';
+    return `<div class="res-card ${cls}">
+      <div class="res-top"><div class="res-name">${r.country||''} ${r.event||''}${r.ref_period?` <small>(${r.ref_period})</small>`:''}</div><div class="res-date">Released ${dstr}</div></div>
+      <div class="res-row">
+        <div class="res-cell act"><label>Actual</label><b>${r.actual||'—'}</b></div>
+        ${r.expected?`<div class="res-cell"><label>Estimate</label><b>${r.expected}</b></div>`:''}
+        ${sur}
+        ${r.previous?`<div class="res-cell"><label>Previous</label><b>${r.previous}</b></div>`:''}
+      </div>
+      ${r.commentary?`<div class="res-ai"><span style="font-size:10px;font-weight:700;letter-spacing:.05em">AI COMMENTARY · </span>${r.commentary}</div>`:''}
+      ${_srcLine(r.source,r.url)}
+    </div>`;
+  }).join('');
+}
+
 // ── Drivers ────────────────────────────────────────────────────────────
 const DICONS={policy:'🏛️',geopolitical:'🌍',news:'📰',earnings:'📊',macro:'📈',watch:'📅'};
 function renderDrivers(drivers){
@@ -1047,7 +1088,8 @@ function renderDrivers(drivers){
       <div class="drv-head"><div class="drv-icon">${icon}</div><div class="drv-title">${d.event||''}</div><div class="drv-toggle">⌄</div></div>
       <div class="drv-body" id="drv${i}">
         ${d.context?`<div class="drv-context">${d.context}</div>`:''}
-        ${d.impact?`<div class="drv-impact">${d.impact}</div>`:''}
+        ${d.impact?`<div class="drv-impact"><span style="font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2)">AI COMMENTARY · </span>${d.impact}</div>`:''}
+        ${_srcLine(d.source,d.url)}
       </div>
     </div>`;
   }).join('');
@@ -1059,8 +1101,13 @@ function renderRadar(radar){
   if(!radar||!radar.length){el.innerHTML='';return;}
   el.innerHTML=radar.map((r,i)=>`<div class="rdr-card" onclick="toggleCard('rdr',${i})">
     <div class="rdr-head"><div class="rdr-flag">${r.flag||'⚪'}</div><div class="rdr-title">${r.title||''}</div><div class="rdr-toggle">⌄</div></div>
-    <div class="rdr-body" id="rdr${i}">${r.detail||''}</div>
+    <div class="rdr-body" id="rdr${i}">${r.detail||''}${r.commentary?`<div style="margin-top:6px"><span style="font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2)">AI COMMENTARY · </span>${r.commentary}</div>`:''}${_srcLine(r.source,r.url)}</div>
   </div>`).join('');
+}
+function _srcLine(src,url){
+  if(!src) return '';
+  const label=url?`<a href="${url}" target="_blank" rel="noopener" style="color:var(--gold,#f59e0b);text-decoration:none" onclick="event.stopPropagation()">${src} ↗</a>`:src;
+  return `<div style="margin-top:8px;font-size:11px;color:var(--muted2)">Source: ${label}</div>`;
 }
 
 function toggleCard(prefix,i){
@@ -1073,6 +1120,7 @@ function toggleCard(prefix,i){
 
 // ── Macro Calendar ─────────────────────────────────────────────────────
 const _MACRO_WHY={
+  'UK CPI':'UK inflation. A hotter reading makes Bank of England rate cuts less likely and can lift GBP; a cooler one does the opposite. Moves FTSE banks and housebuilders.',
   'FOMC Interest Rate Decision':'The Fed sets borrowing costs for the whole US economy. A rate hold, cut or hike directly moves stocks, bonds and the dollar.',
   'CPI':'Inflation data. Higher than expected = the Fed may keep rates high longer, which hurts stocks and bonds. Lower = relief rally possible.',
   'PCE Price Index':'The Fed\'s preferred inflation measure. Moves markets the same way CPI does — watch for surprises vs consensus.',
@@ -1132,13 +1180,13 @@ function renderMacroCal(events){
       ${hasEst?`<div class="mcal-stat"><div class="mcal-stat-label">Consensus</div><div class="mcal-stat-val">${e.estimate}</div></div>`:''}
       ${hasPrev?`<div class="mcal-stat"><div class="mcal-stat-label">Previous</div><div class="mcal-stat-val">${e.previous}</div></div>`:''}
     </div>`:'';
-    const whyHtml=why?`<div class="mcal-why">${why}</div>`:'';
+    const whyHtml=(why?`<div class="mcal-why">${why}</div>`:'')+_srcLine(e.source,e.url);
     // Previous reading badge shown on card face
     const prevBadge=hasPrev?`<span style="font-size:10px;font-weight:700;color:var(--muted2);margin-left:6px;background:rgba(255,255,255,.06);padding:1px 6px;border-radius:6px">Prev: ${e.previous}</span>`:'';
     return `<div class="mcal-card ${impCls}" onclick="toggleMcal(${i})">
       <div class="mcal-head">
         <div class="mcal-left">
-          <div class="mcal-event">${e.event||''}${prevBadge}</div>
+          <div class="mcal-event">${e.event||''}${e.ref_period?` <span style="font-size:11px;font-weight:600;color:var(--muted2)">(${e.ref_period} data)</span>`:''}${prevBadge}</div>
           <div class="mcal-meta">
             <span class="mcal-date">${e.date?e.date.slice(0,10):''}</span>
             <span class="mcal-countdown">${countdown}</span>
@@ -1624,6 +1672,7 @@ function render(d,md){
   renderSectors(sectors);
   renderMag7(d.mag7);
   renderMovers(md?.movers);
+  renderResults(d.recent_results);
   renderEvents(d.event_radar);
   renderMacroCal(d.macro_calendar||d.event_radar);
   renderDrivers(d.drivers);
