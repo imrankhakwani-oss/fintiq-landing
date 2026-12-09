@@ -215,11 +215,24 @@ nav#mainNav{position:fixed;top:0;left:0;right:0;z-index:100;display:flex;align-i
 .rdr-card.open .rdr-toggle{transform:rotate(180deg)}
 
 /* Momentum Spotlight cards */
-.trades-grid{column-count:4;column-gap:10px}
-.trd-card{display:block;break-inside:avoid;margin-bottom:10px}
-@media(max-width:960px){.trades-grid{column-count:3}}
-@media(max-width:640px){.trades-grid{column-count:2}}
-@media(max-width:400px){.trades-grid{column-count:1}}
+.trades-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:start}
+.trd-card{display:block}
+.trd-card.open{grid-column:1/-1}
+.pk-wrap{display:grid;grid-template-columns:minmax(240px,1fr) minmax(300px,1.5fr) minmax(240px,1.2fr);gap:20px;align-items:start;padding-top:6px}
+@media(max-width:900px){.pk-wrap{grid-template-columns:1fr;gap:14px}}
+.pk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
+.pk-tile{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05);border-radius:8px;padding:8px 10px}
+.pk-l{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted2);line-height:1.3}
+.pk-v{font-size:15px;font-weight:800;margin-top:3px}
+.pk-sec{margin:14px 0 6px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted2)}
+.pk-pays{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.pk-chip{font-size:11px;background:rgba(255,255,255,.05);padding:3px 9px;border-radius:12px;color:var(--muted)}
+.pk-chip b{color:var(--text)}
+.pk-sum{font-size:11px;color:var(--muted2);margin-top:1px}
+.pk-name{font-size:11px;color:var(--muted2);margin-top:6px}
+.pk-ai{font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2)}
+.pk-src{margin-top:10px;font-size:10px;color:var(--muted2)}
+.pk-dd{font-size:12px;color:var(--gold);text-decoration:none;margin-top:10px;display:inline-block;font-weight:700;letter-spacing:.3px}
 .trd-card{background:var(--card);border:1px solid var(--border2);border-radius:10px;overflow:hidden;position:relative;cursor:pointer;transition:border-color .15s}
 .trd-card:hover{border-color:rgba(255,255,255,.15)}
 .trd-card::before{content:'';position:absolute;top:0;left:0;bottom:0;width:3px}
@@ -1374,45 +1387,62 @@ async function fetchMomentumPrices(tickers){
   }catch(e){return {};}
 }
 
-function _momMetrics(m){
-  if(!m) return '';
-  const col=v=>v>=0?'var(--green)':'var(--red)';
-  const row=(l,v,c)=>`<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0"><span style="color:var(--muted2)">${l}</span><b ${c?`style="color:${c}"`:''}>${v}</b></div>`;
+// ── Pick cards: Momentum / Value / Dividend ────────────────────────────
+// Collapsed = ticker, live price and a one-line summary. Expanded = full-width panel
+// (chart | metric tiles | explanation) so nothing is squeezed into a narrow column.
+const _pkCol=v=>v>=0?'var(--green)':'var(--red)';
+function _pkTile(l,v,c){return `<div class="pk-tile"><div class="pk-l">${l}</div><div class="pk-v"${c?` style="color:${c}"`:''}>${v}</div></div>`;}
+function _momTiles(m){
   const sg=v=>(v>=0?'+':'')+v.toFixed(0)+'%';
-  return `<div style="margin-bottom:8px">
-    ${row('12-1m return',sg(m.r12_pct),col(m.r12_pct))}
-    ${row('6-1m return',sg(m.r6_pct),col(m.r6_pct))}
-    ${row('Last month',sg(m.r1m_pct),col(m.r1m_pct))}
-    ${row('vs '+(m.benchmark||'index'),(m.excess_pct>=0?'+':'')+m.excess_pct.toFixed(0)+' pts',col(m.excess_pct))}
-    ${row('Below 52w high',m.off_high_pct.toFixed(0)+'%')}
-    ${row('Rel. strength',Math.round(m.rs_pct)+'th pct')}
-    ${row('Volatility (ann.)',Math.round(m.vol_pct)+'%')}
-  </div>`;
+  return [['12-1m return',sg(m.r12_pct),_pkCol(m.r12_pct)],['6-1m return',sg(m.r6_pct),_pkCol(m.r6_pct)],
+    ['Last month',sg(m.r1m_pct),_pkCol(m.r1m_pct)],
+    ['vs '+(m.benchmark||'index'),(m.excess_pct>=0?'+':'')+m.excess_pct.toFixed(0)+' pts',_pkCol(m.excess_pct)],
+    ['Below 52w high',m.off_high_pct.toFixed(0)+'%'],['Rel. strength',Math.round(m.rs_pct)+'th pct'],
+    ['Volatility',Math.round(m.vol_pct)+'%']];
 }
-// Generic pick cards for the Value and Dividend sections (same look as Momentum)
-function renderPickGrid(gridId,secId,items,prefix){
-  const sec=document.getElementById(secId), el=document.getElementById(gridId);
-  if(!sec||!el) return;
-  if(!items||!items.length){sec.style.display='none';return;}
-  sec.style.display='';
-  const line=([l,v])=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:2px 0"><span style="color:var(--muted2)">${l}</span><b style="text-align:right">${v}</b></div>`;
+function renderPickCards(gridId,secId,items,prefix){
+  const el=document.getElementById(gridId); if(!el) return;
+  const sec=secId?document.getElementById(secId):null;
+  if(!items||!items.length){ if(sec) sec.style.display='none'; else el.innerHTML=''; return; }
+  if(sec) sec.style.display='';
   el.innerHTML=items.map((t,i)=>{
     const sym=t.setup||''; const cid=`${prefix}candle_${i}`;
-    const extra=(t.extra_rows&&t.extra_rows.length)?`<div style="margin-top:10px;margin-bottom:2px;font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2);text-transform:uppercase">${t.extra_title||''}</div>${t.extra_rows.map(line).join('')}`:'';
+    let sum=t.summary||'';
+    if(!sum&&t.metrics) sum=`12m ${t.metrics.r12_pct>=0?'+':''}${t.metrics.r12_pct.toFixed(0)}% · RS ${Math.round(t.metrics.rs_pct)}th pct`;
+    if(!sum&&t.rows){   // fallback for results cached before summaries existed
+      const f=n=>{const r=t.rows.find(x=>x[0].startsWith(n));return r?String(r[1]).split(' · ')[0]:null;};
+      const a=f('P/E'),b=f('Free-cash-flow'),c=f('Dividend yield'),d=f('Years paid');
+      if(a&&b) sum=`P/E ${a} · FCF yield ${b}`; else if(c&&d) sum=`Yield ${c} · ${d} yrs paid`;
+    }
+    const tiles=(t.metrics?_momTiles(t.metrics):(t.rows||[])).map(x=>_pkTile(x[0],x[1],x[2])).join('');
+    let extra='';
+    if(t.extra_rows&&t.extra_rows.length){
+      const yrs=t.extra_rows.filter(r=>!/^Paid /.test(r[0])), pays=t.extra_rows.filter(r=>/^Paid /.test(r[0]));
+      extra=`<div class="pk-sec">${t.extra_title||''}</div>
+        <div class="pk-grid">${yrs.map(r=>_pkTile(r[0],r[1])).join('')}</div>
+        ${pays.length?`<div class="pk-pays">${pays.map(r=>`<span class="pk-chip">${r[0].replace('Paid ','')} · <b>${r[1]}</b></span>`).join('')}</div>`:''}`;
+    }
     return `<div class="trd-card trd-stock" onclick="toggleTrdCard(this)" data-sym="${sym}" data-candle-id="${cid}">
       <div class="trd-top">
         <div class="trd-ticker-row"><span class="trd-ticker">${sym}</span><span class="trd-badge badge-stock">STOCK</span></div>
         <div class="trd-price-row" id="${prefix}price${i}"><span class="trd-px">—</span><span class="trd-chg" style="color:var(--muted2)">—</span></div>
+        ${sum?`<div class="pk-sum">${sum}</div>`:''}
       </div>
       <span class="trd-toggle">▾</span>
       <div class="trd-body">
-        <div class="candle-wrap" id="${cid}"></div>
-        ${t.name?`<div style="font-size:11px;color:var(--muted2);margin-bottom:6px">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
-        <div style="margin-bottom:8px">${(t.rows||[]).map(line).join('')}</div>
-        <div class="trd-thesis">${t.thesis||''}</div>
-        ${extra}
-        ${t.source?`<div style="margin-top:8px;font-size:10px;color:var(--muted2)">Source: ${t.source}</div>`:''}
-        <a href="/deep-dive.html?ticker=${encodeURIComponent(sym)}" class="trd-dd" onclick="event.stopPropagation()" style="font-size:11px;color:var(--gold);text-decoration:none;margin-top:10px;display:inline-block;font-weight:600;letter-spacing:.3px">→ Open Deep Dive</a>
+        <div class="pk-wrap">
+          <div class="pk-chart">
+            <div class="candle-wrap" id="${cid}"></div>
+            ${t.name?`<div class="pk-name">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
+          </div>
+          <div class="pk-main"><div class="pk-grid">${tiles}</div>${extra}</div>
+          <div class="pk-text">
+            <div class="trd-thesis">${t.thesis||''}</div>
+            ${t.catalyst?`<div class="trd-thesis" style="margin-top:8px"><span class="pk-ai">AI COMMENTARY · </span>${t.catalyst}</div>`:''}
+            ${t.source?`<div class="pk-src">Source: ${t.source}</div>`:''}
+            <a href="/deep-dive.html?ticker=${encodeURIComponent(sym)}" class="pk-dd" onclick="event.stopPropagation()">→ Open Deep Dive</a>
+          </div>
+        </div>
       </div>
     </div>`;
   }).join('');
@@ -1425,61 +1455,8 @@ function renderPickGrid(gridId,secId,items,prefix){
     });
   });
 }
-function renderTrades(trades){
-  const el=document.getElementById('tradesGrid');
-  if(!trades||!trades.length){el.innerHTML='';return;}
-  const stockTickers=trades.filter(t=>t.setup&&(t.type==='stock'||!t.type)).map(t=>t.setup);
-  el.innerHTML=trades.map((t,i)=>{
-    const tc=(t.type||'stock')==='sector'?'trd-sector':'trd-stock';
-    const bc=(t.type||'stock')==='sector'?'badge-sector':'badge-stock';
-    const sym=t.setup||'';
-    const isStock=(t.type==='stock'||!t.type);
-    const dd=sym&&isStock?`<a href="/deep-dive.html?ticker=${encodeURIComponent(sym)}" class="trd-dd" onclick="event.stopPropagation()" style="font-size:11px;color:var(--gold);text-decoration:none;margin-top:10px;display:inline-block;font-weight:600;letter-spacing:.3px">→ Open Deep Dive</a>`:'';
-    const candleId=`candle_${i}`;
-    const candleEl=isStock&&sym?`<div class="candle-wrap" id="${candleId}"></div>`:'';
-    return `<div class="trd-card ${tc}" onclick="toggleTrdCard(this)" data-sym="${sym}" data-candle-id="${candleId}">
-      <div class="trd-top">
-        <div class="trd-ticker-row">
-          <span class="trd-ticker">${sym}</span>
-          <span class="trd-badge ${bc}">${(t.type||'STOCK').toUpperCase()}</span>
-        </div>
-        <div class="trd-price-row" id="trdprice${i}">
-          <span class="trd-px">—</span>
-          <span class="trd-chg" style="color:var(--muted2)">—</span>
-        </div>
-      </div>
-      <span class="trd-toggle">▾</span>
-      <div class="trd-body" id="trd${i}">
-        ${candleEl}
-        ${t.name?`<div style="font-size:11px;color:var(--muted2);margin-bottom:6px">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
-        ${_momMetrics(t.metrics)}
-        <div class="trd-thesis">${t.thesis||''}</div>
-        ${t.catalyst?`<div class="trd-thesis" style="margin-top:6px"><span style="font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2)">AI COMMENTARY · </span>${t.catalyst}</div>`:''}
-        ${t.source?`<div style="margin-top:8px;font-size:10px;color:var(--muted2)">Source: ${t.source}</div>`:''}
-        ${dd}
-      </div>
-    </div>`;
-  }).join('');
-  // Async populate live prices
-  if(stockTickers.length){
-    fetchMomentumPrices(stockTickers).then(prices=>{
-      trades.forEach((t,i)=>{
-        const sym=t.setup||'';
-        if(!sym||!prices[sym]) return;
-        const p=prices[sym];
-        const row=document.getElementById('trdprice'+i);
-        if(!row) return;
-        if(p.price!=null) row.querySelector('.trd-px').textContent=sym.endsWith('.L')?p.price.toFixed(0)+'p':'$'+p.price.toFixed(2);
-        if(p.chg_pct!=null){
-          const up=p.chg_pct>=0;
-          const chgEl=row.querySelector('.trd-chg');
-          chgEl.textContent=(up?'+':'')+p.chg_pct.toFixed(2)+'%';
-          chgEl.style.color=up?'var(--green)':'var(--red)';
-        }
-      });
-    });
-  }
-}
+function renderTrades(trades){ renderPickCards('tradesGrid',null,trades,'mom'); }
+function renderPickGrid(gridId,secId,items,prefix){ renderPickCards(gridId,secId,items,prefix); }
 
 // ── Global monitors ────────────────────────────────────────────────────
 function renderMonitors(gm){

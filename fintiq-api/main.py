@@ -1863,6 +1863,7 @@ def _screen_value(df) -> list:
                 ["Market cap", f"{r['mcap']/1e9:.1f}B"]]
         picks.append({"setup": r["sym"], "type": "stock", "name": r["name"], "sector": r["sector"],
                       "thesis": why, "rows": rows,
+                      "summary": f"P/E {r['pe']:.1f}x · FCF yield {r['fy']*100:.1f}%",
                       "source": "Fintiq value screen · Yahoo Finance fundamentals"})
         if len(picks) >= 12: break
     return picks
@@ -1941,6 +1942,7 @@ def _screen_dividend(df) -> list:
         extra += [[f"Paid {d_}", _cur_fmt(a_, cur)] for d_, a_ in reversed(m["payments"])]
         picks.append({"setup": r["sym"], "type": "stock", "name": r["name"], "sector": r["sector"],
                       "thesis": why, "rows": rows,
+                      "summary": f"Yield {m['yield']:.1f}% · {m['years_paid']}+ yrs paid",
                       "extra_title": "Dividend per share — last 3 years and latest 4 payments", "extra_rows": extra,
                       "source": "Fintiq dividend screen · Yahoo Finance dividend history"})
     return picks
@@ -2341,6 +2343,7 @@ def _generate_bulletin() -> dict:
             parsed["trade_ideas"] = [{
                 "setup": p_["symbol"], "type": "stock", "name": p_["name"], "sector": p_["sector"],
                 "thesis": _momentum_reason(p_),
+                "summary": f"12m {p_['r12_pct']:+.0f}% · RS {p_['rs_pct']:.0f}th pct",
                 "catalyst": str(_cm.get(p_["cid"], "") or ""),
                 "metrics": {k: p_[k] for k in ("r12_pct", "r6_pct", "r1m_pct", "excess_pct", "off_high_pct",
                                                   "vol_pct", "rs_pct", "benchmark", "rank")},
