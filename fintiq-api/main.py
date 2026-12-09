@@ -141,11 +141,27 @@ _fintiq_portfolios_cache: dict = {}; _fintiq_portfolios_cached_at: float = 0.0; 
 _fintiq_portfolios_refreshing: bool = False
 
 # ── Constants ──────────────────────────────────────────────────────────────────
+# FOMC rate-decision dates = day 2 of each meeting.
+# Source: federalreserve.gov/monetarypolicy/fomccalendars.htm (2026) and the Fed press
+# release of 12 Nov 2026 (revised 2027 schedule). Verified 2026-12-09.
+# NOTE: 27 Oct 2027 is a strategy-only meeting (no decision) so it is excluded.
 _FOMC_DATES = [
-    "2026-09-17","2026-11-04","2026-12-16",
-    "2027-01-27","2027-03-17","2027-05-05","2027-06-16",
-    "2027-07-28","2027-09-15","2027-11-03","2027-12-15",
+    "2026-01-28","2026-03-18","2026-04-29","2026-06-17",
+    "2026-07-29","2026-09-16","2026-10-28","2026-12-09",
+    "2027-01-27","2027-03-17","2027-04-28","2027-06-09",
+    "2027-07-28","2027-09-15","2027-11-17",
 ]
+# Bank of England MPC announcement dates.
+# Source: bankofengland.co.uk/monetary-policy/upcoming-mpc-dates. Verified 2026-12-09.
+_BOE_MPC_DATES = [
+    "2026-02-05","2026-03-19","2026-04-30","2026-06-18",
+    "2026-07-30","2026-09-17","2026-11-05","2026-12-17",
+    "2027-02-04","2027-03-18","2027-04-29","2027-06-17",
+    "2027-07-29","2027-09-16","2027-11-04","2027-12-16",
+]
+# ONS UK CPI release — fallback only (live value is scraped from the ONS bulletin page).
+# Source: ons.gov.uk consumer price inflation bulletin ("Next release"). Verified 2026-12-09.
+_ONS_CPI_FALLBACK = ["2026-12-16"]
 
 _BRIEF_INDICES = [
     ("^GSPC","S&P 500","🇺🇸","US"),("^DJI","Dow Jones","🇺🇸","US"),
@@ -418,9 +434,56 @@ def _fetch_sector_data():
         except: out[sym] = None
     return out
 
+def _ons_next_cpi_date() -> str | None:
+    """Scrape 'Next release' from the ONS CPI bulletin page. Returns YYYY-MM-DD or None."""
+    try:
+        r = requests.get(
+            "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest",
+            timeout=8, headers={"User-Agent": "Mozilla/5.0 (compatible; Fintiq/1.0; +https://fintiq.uk)"})
+        if r.status_code == 200:
+            txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
+            m = re.search(r"Next release:?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})", txt)
+            if m:
+                return datetime.strptime(m.group(1), "%d %B %Y").strftime("%Y-%m-%d")
+    except Exception:
+        pass
+    return None
+
+def _official_scheduled_events(today, end_date) -> list:
+    """Central-bank decisions + UK CPI from official schedules (never AI-generated)."""
+    out: list = []
+    def _in(d): return today.strftime("%Y-%m-%d") <= d <= end_date.strftime("%Y-%m-%d")
+    for d in _FOMC_DATES:
+        if _in(d):
+            out.append({"date": d, "event": "FOMC Interest Rate Decision", "country": "US", "impact": "High",
+                        "source": "Federal Reserve (federalreserve.gov)",
+                        "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+                        "estimate": None, "previous": None})
+    for d in _BOE_MPC_DATES:
+        if _in(d):
+            out.append({"date": d, "event": "Bank of England Interest Rate Decision", "country": "UK", "impact": "High",
+                        "source": "Bank of England (bankofengland.co.uk)",
+                        "url": "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates",
+                        "estimate": None, "previous": None})
+    cpi_dates = []
+    live = _ons_next_cpi_date()
+    if live: cpi_dates.append(live)
+    else:    cpi_dates = list(_ONS_CPI_FALLBACK)
+    for d in cpi_dates:
+        if _in(d):
+            rel = datetime.strptime(d, "%Y-%m-%d").date()
+            prev_month = (rel.replace(day=1) - timedelta(days=1))
+            out.append({"date": d, "event": "UK CPI Inflation", "country": "UK", "impact": "High",
+                        "source": "Office for National Statistics (ons.gov.uk)",
+                        "url": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest",
+                        "ref_period": prev_month.strftime("%B %Y"),
+                        "estimate": None, "previous": None})
+    return out
+
 def _fetch_econ_calendar_v2() -> list:
-    """Fetch upcoming high-impact economic events (next 45 days).
-    Sources: FRED per-release/dates calls + hardcoded fallback + FOMC."""
+    """Upcoming high-impact economic events (next 45 days) — hard-sourced only.
+    US data: FRED release calendar (BLS/BEA/Census/DOL schedules).
+    FOMC / BoE / UK CPI: official schedules (see _official_scheduled_events)."""
     from concurrent.futures import ThreadPoolExecutor as _TPE
     events: list = []
     today = datetime.now().date()
@@ -428,25 +491,19 @@ def _fetch_econ_calendar_v2() -> list:
     today_str = today.strftime("%Y-%m-%d")
     end_str   = end_date.strftime("%Y-%m-%d")
 
-    # ── FOMC (hardcoded) ─────────────────────────────────────────────────
-    fomc_days, fomc_date = _get_next_fomc()
-    if fomc_date and datetime.strptime(fomc_date, "%Y-%m-%d").date() <= end_date:
-        events.append({
-            "date": fomc_date, "event": "FOMC Interest Rate Decision",
-            "country": "US", "impact": "High", "source": "Federal Reserve",
-            "estimate": None, "previous": None,
-        })
+    # ── Official central-bank + UK schedules ─────────────────────────────
+    events.extend(_official_scheduled_events(today, end_date))
 
     # ── FRED per-release/dates (correct endpoint for scheduled dates) ────
     FRED_RELEASES = {
-        10:  ("CPI Inflation",          "US", "High"),
-        50:  ("Non-Farm Payrolls",       "US", "High"),
-        54:  ("PCE Price Index",         "US", "High"),
-        53:  ("GDP Growth Rate",         "US", "High"),
-        67:  ("Retail Sales",            "US", "High"),
-        61:  ("Jobless Claims",          "US", "Medium"),
-        298: ("UMich Consumer Sentiment","US", "Medium"),
-        57:  ("PPI Producer Prices",     "US", "Medium"),
+        10:  ("CPI Inflation",          "US", "High",   "US Bureau of Labor Statistics via FRED"),
+        50:  ("Non-Farm Payrolls",       "US", "High",   "US Bureau of Labor Statistics via FRED"),
+        54:  ("PCE Price Index",         "US", "High",   "US Bureau of Economic Analysis via FRED"),
+        53:  ("GDP Growth Rate",         "US", "High",   "US Bureau of Economic Analysis via FRED"),
+        67:  ("Retail Sales",            "US", "High",   "US Census Bureau via FRED"),
+        61:  ("Jobless Claims",          "US", "Medium", "US Department of Labor via FRED"),
+        298: ("UMich Consumer Sentiment","US", "Medium", "University of Michigan via FRED"),
+        57:  ("PPI Producer Prices",     "US", "Medium", "US Bureau of Labor Statistics via FRED"),
     }
 
     def _fred_dates(rel_id: int) -> list:
@@ -476,50 +533,32 @@ def _fetch_econ_calendar_v2() -> list:
     with _TPE(max_workers=4) as ex:
         futures = {ex.submit(_fred_dates, rid): (rid, meta) for rid, meta in FRED_RELEASES.items()}
         for fut, (rid, meta) in futures.items():
-            ename, country, impact = meta
+            ename, country, impact, src_name = meta
             try:
                 for rd in fut.result(timeout=12):
                     rdate = rd.get("date", "")
                     if today_str <= rdate <= end_str:
                         events.append({
                             "date": rdate, "event": ename, "country": country,
-                            "impact": impact, "source": "FRED",
+                            "impact": impact, "source": src_name,
+                            "url": f"https://fred.stlouisfed.org/releases/calendar",
                             "estimate": None, "previous": None,
                         })
             except Exception:
                 pass
 
-    # ── Hardcoded fallback if FRED returned nothing beyond FOMC ─────────
-    # These are the typical release dates for Oct–Dec 2026
-    if sum(1 for e in events if e["source"] == "FRED") == 0:
-        FALLBACK = [
-            ("2026-11-06", "Non-Farm Payrolls",        "US", "High"),
-            ("2026-11-13", "CPI Inflation",             "US", "High"),
-            ("2026-11-14", "PPI Producer Prices",       "US", "Medium"),
-            ("2026-11-15", "Retail Sales",              "US", "High"),
-            ("2026-11-26", "PCE Price Index",           "US", "High"),
-            ("2026-11-28", "GDP Growth Rate",           "US", "High"),
-            ("2026-12-04", "Non-Farm Payrolls",         "US", "High"),
-            ("2026-12-10", "CPI Inflation",             "US", "High"),
-            ("2026-12-12", "PPI Producer Prices",       "US", "Medium"),
-            ("2026-12-16", "Retail Sales",              "US", "High"),
-            ("2026-12-23", "PCE Price Index",           "US", "High"),
-        ]
-        for d, ename, country, impact in FALLBACK:
-            if today_str <= d <= end_str:
-                events.append({
-                    "date": d, "event": ename, "country": country,
-                    "impact": impact, "source": "Scheduled",
-                    "estimate": None, "previous": None,
-                })
+    # NOTE: no hardcoded fallback for US data releases any more — a wrong date is worse
+    # than a missing one. If FRED is unreachable those rows are simply absent.
+    if not any(e["country"] == "US" and e["event"] != "FOMC Interest Rate Decision" for e in events):
+        print("[ECON] WARNING: FRED returned no US release dates", flush=True)
 
-    # ── Sort + deduplicate — keep only the NEXT occurrence per event name ──
+    # ── Sort + deduplicate — keep only the NEXT occurrence per (event, country) ──
     seen_name: set = set()
     unique: list = []
     for e in sorted(events, key=lambda x: x["date"]):
-        name = e["event"]
-        if name not in seen_name:
-            seen_name.add(name); unique.append(e)
+        key = (e["event"], e["country"])
+        if key not in seen_name:
+            seen_name.add(key); unique.append(e)
     return unique
 
 
@@ -582,29 +621,47 @@ def _enrich_econ_events(events: list) -> list:
             pass
         return ""
 
-    # Collect unique series needed
+    # Collect unique series needed (US FRED-backed events only)
     needed: dict = {}
     for e in events:
-        if e["previous"] is None and e["event"] in _ECON_SERIES:
+        if e.get("country") == "US" and e["event"] in _ECON_SERIES:
             sid, fmt_type, suffix = _ECON_SERIES[e["event"]]
             needed[e["event"]] = (sid, fmt_type, suffix)
 
     if not needed:
         return events
 
+    def _next_month_label(date_str: str) -> str:
+        """Latest published observation month -> the month the NEXT release will cover."""
+        try:
+            d = datetime.strptime(date_str[:10], "%Y-%m-%d").date()
+            nm = (d.replace(day=1) + timedelta(days=32)).replace(day=1)
+            return nm.strftime("%B %Y")
+        except Exception:
+            return ""
+
     with _TPE2(max_workers=4) as ex:
         futures = {name: ex.submit(_obs, sid) for name, (sid, _, _s) in needed.items()}
         results: dict = {}
+        refs: dict = {}
         for name, fut in futures.items():
             try:
                 sid, fmt_type, suffix = needed[name]
-                results[name] = _fmt(fut.result(timeout=10), fmt_type, suffix)
+                obs_l = fut.result(timeout=10)
+                results[name] = _fmt(obs_l, fmt_type, suffix)
+                # Monthly series only (quarterly GDP / weekly claims get no ref label)
+                if obs_l and fmt_type in ("mom_pct", "diff_k", "level"):
+                    refs[name] = _next_month_label(obs_l[0].get("date", ""))
             except Exception:
                 results[name] = ""
 
     for e in events:
+        if e.get("country") != "US":
+            continue
         if e["previous"] is None and e["event"] in results and results[e["event"]]:
             e["previous"] = results[e["event"]]
+        if e["event"] in refs and refs[e["event"]] and not e.get("ref_period"):
+            e["ref_period"] = refs[e["event"]]
     return events
 
 
@@ -856,13 +913,13 @@ def _fetch_all_market_news() -> tuple:
 
     # ── Step 2: Direct format (always works regardless of Claude) ──────────────
     def _direct_geo(items):
-        return [{"title": i["title"],
+        return [{"title": i["title"], "url": i.get("url", ""),
                  "source": i.get("source") or _source_from_url(i["url"]) or "Reuters",
                  "impact": i["snippet"] or i["title"],
                  "affects": "📈 Markets"} for i in items[:8]]
 
     def _direct_biz(items):
-        return [{"title": i["title"],
+        return [{"title": i["title"], "url": i.get("url", ""),
                  "source": i.get("source") or _source_from_url(i["url"]) or "Reuters",
                  "sector": "Other",
                  "impact": i["snippet"] or i["title"],
@@ -882,7 +939,10 @@ def _fetch_all_market_news() -> tuple:
 
             prompt = (
                 "You are a financial markets editor. For each item below rewrite a sharp "
-                "1-sentence market impact, and for BIZ items add the best sector label.\n\n"
+                "1-sentence market impact, and for BIZ items add the best sector label.\n"
+                "STRICT: use ONLY facts stated in the title/raw text. Do NOT add numbers, dates, "
+                "forecasts or events that are not in the text. If the text is thin, keep the "
+                "sentence short and general.\n\n"
                 "Items (format ID|TITLE|RAW_TEXT):\n"
                 + "\n".join(snippets) +
                 "\n\nRespond with a JSON array. Each element: "
@@ -1332,6 +1392,319 @@ def _build_drivers(earnings_today: list, econ: list, news_items: list = None) ->
     return drivers
 
 # ── Bulletin generation ────────────────────────────────────────────────────────
+# ══ JUST RELEASED — actual results of events from the last few days (hard sources only) ══
+_RESULTS_LOOKBACK_DAYS = 5
+_US_RESULT_RELEASES = {
+    10:  ("CPI Inflation",           "CPIAUCSL",        "yoy_mom", "US Bureau of Labor Statistics via FRED"),
+    50:  ("Non-Farm Payrolls",       "PAYEMS",          "jobs",    "US Bureau of Labor Statistics via FRED"),
+    54:  ("PCE Price Index",         "PCEPI",           "yoy_mom", "US Bureau of Economic Analysis via FRED"),
+    53:  ("GDP Growth Rate",         "A191RL1Q225SBEA", "gdp",     "US Bureau of Economic Analysis via FRED"),
+    67:  ("Retail Sales",            "RSAFS",           "mom",     "US Census Bureau via FRED"),
+    57:  ("PPI Producer Prices",     "PPIACO",          "yoy_mom", "US Bureau of Labor Statistics via FRED"),
+    298: ("UMich Consumer Sentiment","UMCSENT",         "level",   "University of Michigan via FRED"),
+}
+
+def _fred_series_last_updated(series_id: str) -> str:
+    """YYYY-MM-DD on which FRED last updated this series ('' if unknown)."""
+    try:
+        r = requests.get("https://api.stlouisfed.org/fred/series",
+                         params={"series_id": series_id, "api_key": FRED_API_KEY, "file_type": "json"}, timeout=8)
+        if r.status_code == 200:
+            return ((r.json().get("seriess") or [{}])[0].get("last_updated") or "")[:10]
+    except Exception:
+        pass
+    return ""
+
+def _fred_result_values(series_id: str, kind: str):
+    """Return (actual_str, previous_str, ref_period_label) from the latest FRED observations."""
+    obs = _fetch_fred(series_id, 16)
+    if len(obs) < 3:
+        return None
+    v = [float(o["value"]) for o in obs]
+    d0 = obs[0]["date"]
+    dt0 = datetime.strptime(d0, "%Y-%m-%d")
+    ref = dt0.strftime("%B %Y")
+    if kind == "yoy_mom" and len(v) >= 14:
+        y0 = (v[0]/v[12]-1)*100; y1 = (v[1]/v[13]-1)*100
+        m0 = (v[0]/v[1]-1)*100;  m1 = (v[1]/v[2]-1)*100
+        return f"{y0:.1f}% YoY · {m0:+.1f}% MoM", f"{y1:.1f}% YoY · {m1:+.1f}% MoM", ref
+    if kind == "mom":
+        return f"{(v[0]/v[1]-1)*100:+.1f}% MoM", f"{(v[1]/v[2]-1)*100:+.1f}% MoM", ref
+    if kind == "jobs":
+        a = f"{v[0]-v[1]:+,.0f}K jobs"; p = f"{v[1]-v[2]:+,.0f}K jobs"
+        ur = _fetch_fred("UNRATE", 2)
+        if len(ur) >= 2:
+            a += f" · unemployment {float(ur[0]['value']):.1f}%"
+            p += f" · unemployment {float(ur[1]['value']):.1f}%"
+        return a, p, ref
+    if kind == "gdp":
+        q = (dt0.month - 1)//3 + 1
+        return f"{v[0]:+.1f}% annualised", f"{v[1]:+.1f}%", f"Q{q} {dt0.year}"
+    if kind == "level":
+        return f"{v[0]:.1f}", f"{v[1]:.1f}", ref
+    return None
+
+def _page_text(url: str) -> str:
+    try:
+        r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0 (compatible; Fintiq/1.0; +https://fintiq.uk)"})
+        if r.status_code == 200:
+            return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
+    except Exception:
+        pass
+    return ""
+
+def _fetch_recent_releases(today) -> list:
+    """Actual outcomes of releases/decisions in the last _RESULTS_LOOKBACK_DAYS days.
+    Every number comes from FRED / BoE / ONS / Federal Reserve — never from the AI."""
+    from concurrent.futures import ThreadPoolExecutor as _TPE3
+    t_str = today.strftime("%Y-%m-%d")
+    s_str = (today - timedelta(days=_RESULTS_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    out: list = []
+
+    # ── US data (FRED) ────────────────────────────────────────────────
+    def _us_one(rid, meta):
+        name, sid, kind, src = meta
+        try:
+            r = requests.get("https://api.stlouisfed.org/fred/release/dates", params={
+                "release_id": rid, "api_key": FRED_API_KEY, "file_type": "json",
+                "sort_order": "desc", "realtime_start": s_str, "realtime_end": t_str}, timeout=8)
+            dates = [x.get("date", "") for x in r.json().get("release_dates", [])] if r.status_code == 200 else []
+            dates = [d for d in dates if s_str <= d <= t_str]
+            if not dates: return None
+            rel = max(dates)
+            if _fred_series_last_updated(sid) < rel:      # FRED hasn't ingested the release yet
+                return None
+            vals = _fred_result_values(sid, kind)
+            if not vals: return None
+            a, p, ref = vals
+            return {"id": f"macro:{name}:{rel}", "kind": "macro", "date": rel, "event": name, "country": "US",
+                    "ref_period": ref, "actual": a, "previous": p, "source": src,
+                    "url": f"https://fred.stlouisfed.org/series/{sid}"}
+        except Exception:
+            return None
+    if FRED_API_KEY:
+        with _TPE3(max_workers=4) as ex:
+            for res in ex.map(lambda kv: _us_one(*kv), list(_US_RESULT_RELEASES.items())):
+                if res: out.append(res)
+
+    # ── Fed decision (target range from FRED + statement link from Fed RSS) ──
+    try:
+        fomc = [d for d in _FOMC_DATES if s_str <= d <= t_str]
+        if fomc:
+            dec = max(fomc)
+            stmt_url = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+            try:
+                import xml.etree.ElementTree as _ET
+                rr = requests.get("https://www.federalreserve.gov/feeds/press_monetary.xml", timeout=8,
+                                  headers={"User-Agent": "Mozilla/5.0 (compatible; Fintiq/1.0)"})
+                if rr.status_code == 200:
+                    for it in _ET.fromstring(rr.content).iter("item"):
+                        if "FOMC statement" in (it.findtext("title") or ""):
+                            stmt_url = (it.findtext("link") or stmt_url).strip(); break
+            except Exception:
+                pass
+            up = _fetch_fred("DFEDTARU", 120); lo = _fetch_fred("DFEDTARL", 2)
+            rec = {"id": f"cb:FOMC:{dec}", "kind": "central_bank", "date": dec,
+                   "event": "FOMC Interest Rate Decision", "country": "US",
+                   "source": "Federal Reserve / FRED", "url": stmt_url}
+            if up and lo and up[0]["date"] >= dec:
+                U = float(up[0]["value"]); L = float(lo[0]["value"])
+                prevU = next((float(o["value"]) for o in up if float(o["value"]) != U), U)
+                move = "unchanged" if prevU == U else (f"raised {abs(U-prevU)*100:.0f}bp" if U > prevU else f"cut {abs(U-prevU)*100:.0f}bp")
+                rec.update({"actual": f"{L:.2f}–{U:.2f}% ({move})",
+                            "previous": f"{L-(U-prevU):.2f}–{prevU:.2f}%" if prevU != U else "same range"})
+            else:
+                rec.update({"actual": "Statement published — see Federal Reserve", "previous": None})
+            out.append(rec)
+    except Exception:
+        pass
+
+    # ── Bank of England ───────────────────────────────────────────────
+    try:
+        txt = _page_text("https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates")
+        ms = re.findall(r"(\d{1,2} [A-Z][a-z]+ \d{4})\s+Bank [Rr]ate (increased|reduced|maintained|decreased|cut) (?:to|at) (\d+(?:\.\d+)?)%", txt)
+        if ms:
+            d0 = datetime.strptime(ms[0][0], "%d %B %Y").strftime("%Y-%m-%d")
+            if s_str <= d0 <= t_str:
+                prev = f"{ms[1][2]}%" if len(ms) > 1 else None
+                out.append({"id": f"cb:BoE:{d0}", "kind": "central_bank", "date": d0,
+                            "event": "Bank of England Interest Rate Decision", "country": "UK",
+                            "actual": f"Bank Rate {ms[0][2]}% ({ms[0][1]})", "previous": prev,
+                            "source": "Bank of England (bankofengland.co.uk)",
+                            "url": "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"})
+    except Exception:
+        pass
+
+    # ── UK CPI (ONS bulletin) ─────────────────────────────────────────
+    try:
+        txt = _page_text("https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest")
+        m = re.search(r"Release date:?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})", txt)
+        if m:
+            rd = datetime.strptime(m.group(1), "%d %B %Y").strftime("%Y-%m-%d")
+            if s_str <= rd <= t_str:
+                hm = re.search(r"(?:CPI|Consumer Prices Index)[^%]{0,160}?(\d+(?:\.\d+)?)% in the 12 months to ([A-Z][a-z]+ \d{4})"
+                               r"(?:[^%]{0,80}?(?:from|compared with) (\d+(?:\.\d+)?)%)?", txt)
+                rec = {"id": f"macro:UK CPI Inflation:{rd}", "kind": "macro", "date": rd,
+                       "event": "UK CPI Inflation", "country": "UK",
+                       "source": "Office for National Statistics (ons.gov.uk)",
+                       "url": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest"}
+                if hm:
+                    rec.update({"actual": f"{hm.group(1)}% YoY", "ref_period": hm.group(2),
+                                "previous": f"{hm.group(3)}% YoY" if hm.group(3) else None})
+                else:
+                    rec.update({"actual": "Published — see ONS bulletin", "previous": None})
+                out.append(rec)
+    except Exception:
+        pass
+    return out
+
+def _fetch_earnings_results(today) -> list:
+    """Reported EPS vs analyst estimate for tracked companies that reported in the lookback window."""
+    out: list = []
+    lo = today - timedelta(days=_RESULTS_LOOKBACK_DAYS)
+    def _one(sym, name):
+        try:
+            ed = yf.Ticker(sym).earnings_dates
+            if ed is None or len(ed) == 0: return
+            for idx, row in ed.iterrows():
+                d = idx.date() if hasattr(idx, "date") else idx
+                if not (lo <= d <= today): continue
+                rep = row.get("Reported EPS"); est = row.get("EPS Estimate"); sur = row.get("Surprise(%)")
+                if rep is None or pd.isna(rep): continue
+                rec = {"id": f"earn:{sym}:{d}", "kind": "earnings", "date": d.strftime("%Y-%m-%d"),
+                       "event": f"{name} ({sym}) earnings", "country": "US",
+                       "actual": f"EPS {float(rep):.2f}",
+                       "expected": f"EPS {float(est):.2f}" if est is not None and not pd.isna(est) else None,
+                       "surprise": f"{float(sur):+.1f}%" if sur is not None and not pd.isna(sur) else None,
+                       "source": "Yahoo Finance earnings history",
+                       "url": f"https://finance.yahoo.com/quote/{sym}/analysis"}
+                out.append(rec); break
+        except Exception:
+            pass
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = [ex.submit(_one, s, n) for s, n in _KEY_EARNINGS_TICKERS]
+        for f_ in futs:
+            try: f_.result(timeout=15)
+            except Exception: pass
+    return out
+
+def _merge_results_ledger(fresh: list, today) -> list:
+    """Keep results visible for the whole lookback window even if a source is flaky later."""
+    path = f"{_DATA_DIR}/fintiq_results_ledger.json"
+    ledger: dict = {}
+    try:
+        with open(path) as fh: ledger = json.load(fh)
+    except Exception:
+        ledger = {}
+    for r in fresh: ledger[r["id"]] = r          # fresh data always wins
+    cutoff = (today - timedelta(days=_RESULTS_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    ledger = {k: v for k, v in ledger.items() if v.get("date", "") >= cutoff}
+    try:
+        with open(path, "w") as fh: json.dump(ledger, fh)
+    except Exception:
+        pass
+    return sorted(ledger.values(), key=lambda r: (r.get("date", ""), r.get("event", "")), reverse=True)
+
+def _result_summary(r: dict) -> str:
+    s = f"{r.get('country','')} {r.get('event','')}"
+    if r.get("ref_period"): s += f" ({r['ref_period']})"
+    s += f": {r.get('actual','')}"
+    if r.get("expected"): s += f" vs analyst estimate {r['expected']}"
+    if r.get("surprise"): s += f" (surprise {r['surprise']})"
+    if r.get("previous"): s += f"; previous {r['previous']}"
+    return s
+
+def _build_fact_drivers(econ: list, earnings_today: list, geo_news: list, corp_news: list, today_str: str) -> list:
+    """Today's Drivers from HARD sources only (official calendar, earnings calendar, real headlines).
+    The AI later adds a one-sentence commentary per driver — it never creates the driver itself."""
+    today_d = datetime.strptime(today_str, "%Y-%m-%d").date()
+    out: list = []
+    # 1. Calendar events today or within 2 days
+    for e in econ:
+        try: d = datetime.strptime(e["date"][:10], "%Y-%m-%d").date()
+        except Exception: continue
+        delta = (d - today_d).days
+        if 0 <= delta <= 2 and e.get("impact") == "High":
+            when = "TODAY" if delta == 0 else ("tomorrow" if delta == 1 else f"in {delta} days")
+            ref = f" ({e['ref_period']} data)" if e.get("ref_period") else ""
+            is_cb = "Interest Rate" in e["event"]
+            prev = f" Previous reading: {e['previous']}." if e.get("previous") else ""
+            out.append({
+                "type": "policy" if is_cb else "macro", "icon": "🏛" if is_cb else "📈",
+                "event": f"{e['country']} {e['event']}{ref} — {when}",
+                "facts": f"Scheduled for {d.strftime('%A %d %B %Y')} ({when}).{prev}",
+                "source": e.get("source", ""), "url": e.get("url", ""),
+            })
+        if len(out) >= 2: break
+    # 2. Earnings reporting today
+    for er in (earnings_today or [])[:2]:
+        est = er.get("eps_est")
+        out.append({
+            "type": "earnings", "icon": "📊",
+            "event": f"{er.get('name', er.get('symbol',''))} ({er.get('symbol','')}) reports today",
+            "facts": f"Earnings date {er.get('date', today_str)}." + (f" Analyst EPS estimate: {est}." if est is not None else ""),
+            "source": "Yahoo Finance earnings calendar", "url": f"https://finance.yahoo.com/quote/{er.get('symbol','')}",
+        })
+    # 3. Real headlines (title + source + link come straight from the feed)
+    for it in (geo_news or [])[:3] + (corp_news or [])[:3]:
+        if len(out) >= 6: break
+        out.append({
+            "type": "geopolitical" if it in (geo_news or []) else "news",
+            "icon": "🌍" if it in (geo_news or []) else "📰",
+            "event": it.get("title", "")[:110],
+            "facts": "Headline as published by " + (it.get("source") or "the source") + ".",
+            "source": it.get("source", ""), "url": it.get("url", ""),
+        })
+    for i, d_ in enumerate(out, 1): d_["id"] = f"D{i}"
+    return out
+
+def _build_fact_risks(bd: dict, yield_2y, econ: list, today_str: str) -> list:
+    """Risk Radar from live numbers + the official calendar. Fully rule-based; AI only comments."""
+    out: list = []
+    def f(sym, k="price"):
+        try: return float(bd.get(sym, {}).get(k))
+        except Exception: return None
+    vix, v9, v3 = f("^VIX"), f("^VIX9D"), f("^VIX3M")
+    if vix is not None:
+        flag = "🔴" if vix >= 25 else "🟡" if vix >= 20 else "🟢"
+        out.append({"flag": flag, "title": f"VIX fear gauge at {vix:.1f}",
+                    "facts": f"VIX spot {vix:.1f}" + (f", VIX9D {v9:.1f}" if v9 else "") + (f", VIX3M {v3:.1f}" if v3 else "") + ". Above 20 = elevated worry; above 25 = high stress.",
+                    "source": "Yahoo Finance (CBOE VIX indices)"})
+    if vix is not None and v9 is not None and v9 > vix:
+        out.append({"flag": "🟡", "title": "VIX term structure inverted",
+                    "facts": f"9-day VIX ({v9:.1f}) is above spot VIX ({vix:.1f}) — traders are pricing more near-term stress than usual.",
+                    "source": "Yahoo Finance (CBOE VIX indices)"})
+    t10 = f("^TNX")
+    if t10 is not None and yield_2y:
+        sp = round(t10 - float(yield_2y), 2)
+        out.append({"flag": "🔴" if sp < 0 else "🟢", "title": "Yield curve " + ("inverted" if sp < 0 else "positive"),
+                    "facts": f"10Y Treasury {t10:.2f}% vs 2Y {float(yield_2y):.2f}%: spread {sp:+.2f} percentage points.",
+                    "source": "Yahoo Finance (10Y) / FRED DGS2 (2Y)"})
+    hyg = f("HYG", "chg_pct")
+    if hyg is not None:
+        out.append({"flag": "🟡" if hyg <= -0.5 else "🔵", "title": "Credit market " + ("under pressure" if hyg <= -0.5 else "steady"),
+                    "facts": f"HYG (high-yield bond ETF) {hyg:+.2f}% today.", "source": "Yahoo Finance"})
+    brent, brent_c = f("BZ=F"), f("BZ=F", "chg_pct")
+    if brent is not None and brent_c is not None and abs(brent_c) >= 2:
+        out.append({"flag": "🟡", "title": f"Oil moving {brent_c:+.1f}%",
+                    "facts": f"Brent crude ${brent:.2f}, {brent_c:+.2f}% today.", "source": "Yahoo Finance"})
+    # Central-bank / inflation events inside 7 days
+    today_d = datetime.strptime(today_str, "%Y-%m-%d").date()
+    near = []
+    for e in econ:
+        try: d = datetime.strptime(e["date"][:10], "%Y-%m-%d").date()
+        except Exception: continue
+        if 0 <= (d - today_d).days <= 7 and ("Interest Rate" in e["event"] or "CPI" in e["event"]):
+            near.append((d, e))
+    if near:
+        txt = "; ".join(f"{e['country']} {e['event']} on {d.strftime('%a %d %b')}" for d, e in near[:4])
+        srcs = ", ".join(sorted({e["source"].split(" (")[0] for _, e in near}))
+        out.append({"flag": "🟡", "title": "Rate & inflation events this week",
+                    "facts": txt + ".", "source": srcs})
+    out = out[:5]
+    for i, r in enumerate(out, 1): r["id"] = f"R{i}"
+    return out
+
 def _generate_bulletin() -> dict:
     # Mag7 tickers needed for sentiment + spotlight
     _MAG7_SYMS = [sym for sym, _ in _MAG7]
@@ -1408,18 +1781,46 @@ def _generate_bulletin() -> dict:
     now = datetime.now(); hour = now.hour
     session = "Pre-Market" if hour<8 else "Morning" if hour<12 else "Midday" if hour<14 else "Close Watch" if hour<16 else "After-Hours"
     today_str = now.strftime("%Y-%m-%d")
-    econ_today_items = [e for e in econ if e.get("date","")[:10] == today_str]
-    econ_week_items  = [e for e in econ if e.get("date","")[:10] > today_str]
-    econ_txt = ("TODAY:\n" + "\n".join(
-        f"- [{e.get('country','')}] {e.get('event','')} ({e.get('impact','')} impact)"
-        for e in econ_today_items) if econ_today_items else "TODAY: No major releases") + \
-        "\n\nTHIS WEEK:\n" + ("\n".join(
-        f"- {e.get('date','')[:10]} [{e.get('country','')}] {e.get('event','')} ({e.get('impact','')} impact)"
-        for e in econ_week_items[:8]) if econ_week_items else "No major events this week")
+    today_long = now.strftime("%A %d %B %Y")
+    def _econ_line(e):
+        try:
+            d = datetime.strptime(e["date"][:10], "%Y-%m-%d").date()
+            delta = (d - now.date()).days
+            when = "TODAY" if delta == 0 else "tomorrow" if delta == 1 else f"in {delta} days"
+            ds = d.strftime("%a %d %b %Y")
+        except Exception:
+            when, ds = "", e.get("date", "")
+        ref = f" [covers {e['ref_period']}]" if e.get("ref_period") else ""
+        return f"- {ds} ({when}) [{e.get('country','')}] {e.get('event','')}{ref} — source: {e.get('source','')}"
+    econ_txt = ("VERIFIED SCHEDULE (from official sources — these are the ONLY correct dates):\n" +
+                ("\n".join(_econ_line(e) for e in econ[:14]) if econ else "No scheduled events found") +
+                "\nEvents dated today or later have NOT been published yet unless a NEWS HEADLINE below says so.")
     sector_txt = "  |  ".join(f"{name}: {f'{v:+.1f}%' if v is not None else 'n/a'}"
                                for sym,name in _SECTOR_ETFS for v in [sectors.get(sym)]) or "No sector data"
-    earnings_txt = "\n".join(f"- {e.get('symbol','')} ({e.get('name','')}) — EPS est: {e.get('epsEstimated','?')}"
+    earnings_txt = "\n".join(f"- {e.get('symbol','')} ({e.get('name','')}) — EPS est: {e.get('eps_est','n/a')}"
                               for e in (earnings_today or [])) or "No major earnings today"
+
+    # Hard-sourced Drivers + Risk Radar (AI only comments on them — see prompt)
+    fact_drivers = _build_fact_drivers(econ, earnings_today, geo_news, corp_news, today_str)
+    fact_risks   = _build_fact_risks(bd, yield_2y, econ, today_str)
+
+    # Just Released: actual outcomes of the last few days (persisted so they don't vanish)
+    try:
+        recent_results = _merge_results_ledger(
+            _fetch_recent_releases(now.date()) + _fetch_earnings_results(now.date()), now.date())
+    except Exception as _re_err:
+        print(f"[RESULTS] failed: {_re_err}", flush=True)
+        recent_results = []
+    recent_results = recent_results[:12]
+    for i, r_ in enumerate(recent_results, 1): r_["cid"] = f"J{i}"
+    results_txt = "\n".join(f"- {r_['date']}: {_result_summary(r_)} (source: {r_['source']})"
+                            for r_ in recent_results) or "None found in the last few days."
+
+    comment_items_txt = "\n".join(
+        f"{d['id']}: {d['event']} | {d['facts']} (source: {d['source']})" for d in fact_drivers + [
+            {"id": r["id"], "event": r["title"], "facts": r["facts"], "source": r["source"]} for r in fact_risks] + [
+            {"id": r_["cid"], "event": f"{r_['country']} {r_['event']}", "facts": _result_summary(r_), "source": r_["source"]}
+            for r_ in recent_results[:6]])
 
     import json as _json
 
@@ -1429,6 +1830,10 @@ def _generate_bulletin() -> dict:
         if os.path.exists(_BULLETIN_CACHE_FILE):
             with open(_BULLETIN_CACHE_FILE) as _pf:
                 _prev = json.load(_pf)
+            # Bulletins written by the old (pre hard-fact) code may contain wrong dates/data —
+            # don't carry their text forward.
+            if "recent_results" not in _prev:
+                raise ValueError("old-format bulletin cache ignored")
             _prev_tc   = _prev.get("the_call", {})
             _prev_time = _prev.get("generated_at", "")[:16]
             _prev_head = _prev_tc.get("headline", "")
@@ -1456,6 +1861,13 @@ def _generate_bulletin() -> dict:
 
     prompt = (
         f"You are a market analyst writing the {session.upper()} MARKET BULLETIN for everyday retail investors — people who check markets before the trading day, during lunch, or after work. They want to know what is happening and what to do about it, in plain English.\n\n"
+        f"TODAY IS {today_long}. Current time {now.strftime('%H:%M')} UTC.\n\n"
+        f"HARD-FACT RULES (highest priority — they override every style rule below):\n"
+        f"A. DATES: the ONLY correct dates for central-bank decisions and data releases are in the VERIFIED SCHEDULE below. Never move, infer or invent a date. Say 'today', 'tomorrow' or the exact date shown there. Never say 'next week' unless the schedule shows it more than 1 day away.\n"
+        f"B. UNPUBLISHED DATA: anything dated today or later is NOT yet released unless a NEWS HEADLINE below explicitly reports the result. Never write that a release 'came in', 'confirmed', 'surprised', 'softer' or 'hotter', and never quote a CPI, jobs, PCE or GDP figure, unless that exact figure appears in a NEWS HEADLINE or in RECENTLY RELEASED RESULTS (those are verified — you MAY cite them, and should mention a major result from the last 2 days in The Call if relevant). A CPI release in month M covers month M-1 (e.g. the 10 Dec release is November CPI; December CPI is published in January).\n"
+        f"C. NO FORECAST OF DECISIONS: do not say what a central bank 'is expected' to do unless a supplied headline says so, and if so attribute it ('according to CNBC').\n"
+        f"D. LIVE WEB RESEARCH can contain older articles — use an item only if it is clearly about today.\n"
+        f"E. If you are not sure a fact is in the data provided, leave it out.\n\n"
         f"YOUR JOB: Study the live data below. Identify the single most important thing happening in markets right now. Explain it so clearly that a busy person who reads the FT or Wall Street Journal — but is not a professional trader — instantly understands it and can decide how to act.\n\n"
         f"WRITING RULES — FOLLOW THESE EXACTLY OR THE BULLETIN FAILS:\n\n"
         f"1. PLAIN ENGLISH ONLY. Write as if explaining to a smart friend who reads the financial news but is not a finance professional.\n\n"
@@ -1478,6 +1890,7 @@ def _generate_bulletin() -> dict:
         f"SECTOR PERFORMANCE:\n{sector_txt}\n\n"
         f"ASIA / EUROPE OVERNIGHT:\n{region_txt}\n\n"
         f"NEWS HEADLINES:\n{news_txt}\n\n"
+        f"RECENTLY RELEASED RESULTS (verified actuals from official sources, last {_RESULTS_LOOKBACK_DAYS} days):\n{results_txt}\n\n"
         f"ECONOMIC CALENDAR:\n{econ_txt}\n\n"
         f"TODAY'S EARNINGS:\n{earnings_txt}\n\n"
         f"LIVE WEB RESEARCH (cite specific events, data points, and analyst views from here):\n{web_context}\n\n"
@@ -1492,9 +1905,7 @@ def _generate_bulletin() -> dict:
         '"Key event today: the single most important earnings report, economic data, or news event happening today",'
         '"Sectors: which sector is leading and which is lagging today and the plain-English reason why",'
         '"Level to watch: one specific S&P 500 price level investors should watch today — state whether it is support (floor) or resistance (ceiling)"]}},'
-        '"risk_radar":[{{"flag":"🔴","title":"4-6 word plain-English title","detail":"2-3 sentences. What is the risk, why does it matter to a retail investor, and what price or event would make it worse."}},'
-        '{{"flag":"🟡","title":"...","detail":"..."}},{{"flag":"🟢","title":"...","detail":"..."}},'
-        '{{"flag":"🔵","title":"...","detail":"..."}}],'
+        '"commentary":{{"D1":"ONE short plain-English sentence (max 30 words) of market context for that item. Use only the facts given for it. No numbers or dates that are not in the item.","R1":"..."}},'
         '"macro_pulse":"6-8 sentences in plain English. Start by stating clearly whether markets are broadly rising or falling today and the single biggest reason. Explain what is moving bond yields, the dollar, and gold and why each matters to stock investors. Use specific data points from the live data and web research — avoid vague generalisations. End by naming the biggest risk investors face right now and what would need to happen for it to go away.",'
         '"equity_flow":"6-8 sentences in plain English. Name which sectors are rising and falling today with specific ETF percentage figures. Explain in everyday language why money is moving this way — which earnings, news events, or economic data are driving it. Name 1-2 specific stocks that are making headlines and explain what they did and why it matters.",'
         '"overnight_wires":"3-4 sentences in plain English. What happened in Asian and European markets last night, with specific index levels. Explain what this tells us about how US markets are likely to open today.",'
@@ -1516,11 +1927,8 @@ def _generate_bulletin() -> dict:
         '{{"setup":"EU ADR ticker (e.g. ASML, SAP, TTE, SIE) or strong US stock","type":"stock","thesis":"..."}},'
         '{{"setup":"Materials or commodity-linked stock with momentum (e.g. NEM, FCX, SLB, FSLR, AA)","type":"stock","thesis":"Link to the commodity price move. Explain why the commodity is rising and what it means for this stock."}},'
         '{{"setup":"Financial or healthcare stock with momentum","type":"stock","thesis":"..."}}],'
-        '"drivers":['
-        'Generate 4-5 of TODAY\'s most genuinely important market-moving events. Each must be specific and actionable — no placeholders. '
-        'Pull from the EARNINGS, ECONOMIC CALENDAR, NEWS HEADLINES, and LIVE WEB RESEARCH above. Priority order: (1) Earnings reports with real numbers, (2) High-impact macro releases happening TODAY with actual estimates from the calendar, (3) Breaking news or policy decisions moving markets. '
-        'For each driver write a real "impact" — not generic phrases. Earnings: name what analysts are watching (revenue, margins, guidance) and what a beat/miss would mean for the sector. Macro: state the estimate vs previous and whether a surprise would push yields/dollar up or down. News: say what happened and which assets it hits directly. '
-        'Schema for each object: {{"type":"earnings|macro|news|policy|geopolitical","icon":"📊 for earnings | 📈 for macro | 📰 for news | 🏛 for policy | 🌍 for geopolitical","event":"5-8 word title, no jargon","impact":"1-2 plain-English sentences: specific context and why it matters to a retail investor today"}}]}}'
+        '"verified":true}}\n\n'
+        f"COMMENTARY ITEMS — the 'commentary' object must contain one key per ID below (D1.., R1..). The items themselves are already fixed and sourced; you only write the one-sentence commentary:\n{comment_items_txt}\n"
     )
 
     if not ANTHROPIC_API_KEY: raise RuntimeError("ANTHROPIC_API_KEY not set")
@@ -1547,6 +1955,19 @@ def _generate_bulletin() -> dict:
                             if depth==0: j_end=ci+1; break
                 raw = raw[j_start:j_end]
             parsed = json.loads(raw)
+            # ── Merge AI one-line commentary into the hard-sourced drivers / risk radar ──
+            _cm = parsed.pop("commentary", {}) or {}
+            for d_ in fact_drivers:
+                d_["context"] = d_.pop("facts", "")
+                d_["impact"]  = str(_cm.get(d_["id"], "") or "")
+            for r_ in fact_risks:
+                r_["detail"]     = r_.pop("facts", "")
+                r_["commentary"] = str(_cm.get(r_["id"], "") or "")
+            for r_ in recent_results:
+                r_["commentary"] = str(_cm.get(r_.get("cid", ""), "") or "")
+            parsed["drivers"]        = fact_drivers
+            parsed["risk_radar"]     = fact_risks
+            parsed["recent_results"] = recent_results
             parsed.update({
                 "fallback": False,
                 "timestamp": now.strftime("%H:%M GMT"),
