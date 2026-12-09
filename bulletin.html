@@ -217,7 +217,9 @@ nav#mainNav{position:fixed;top:0;left:0;right:0;z-index:100;display:flex;align-i
 /* Momentum Spotlight cards */
 .trades-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:start}
 .trd-card{display:block}
-.trd-card.open{grid-column:1/-1}
+.trd-card.open{border-color:rgba(245,158,11,.55)}
+.pk-panel{grid-column:1/-1;background:var(--card);border:1px solid var(--border2);border-left:3px solid var(--blue);border-radius:10px;padding:14px 16px}
+.pk-cap{font-size:10px;color:var(--muted2);margin-top:5px;letter-spacing:.03em}
 .pk-wrap{display:grid;grid-template-columns:minmax(240px,1fr) minmax(300px,1.5fr) minmax(240px,1.2fr);gap:20px;align-items:start;padding-top:6px}
 @media(max-width:900px){.pk-wrap{grid-template-columns:1fr;gap:14px}}
 .pk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
@@ -1400,8 +1402,61 @@ function _momTiles(m){
     ['Below 52w high',m.off_high_pct.toFixed(0)+'%'],['Rel. strength',Math.round(m.rs_pct)+'th pct'],
     ['Volatility',Math.round(m.vol_pct)+'%']];
 }
+const _pkData={};
+function _pkDetail(t,cid){
+  const tiles=(t.metrics?_momTiles(t.metrics):(t.rows||[])).map(x=>_pkTile(x[0],x[1],x[2])).join('');
+  let extra='';
+  if(t.extra_rows&&t.extra_rows.length){
+    const yrs=t.extra_rows.filter(r=>!/^Paid /.test(r[0])), pays=t.extra_rows.filter(r=>/^Paid /.test(r[0]));
+    extra=`<div class="pk-sec">${t.extra_title||''}</div>
+      <div class="pk-grid">${yrs.map(r=>_pkTile(r[0],r[1])).join('')}</div>
+      ${pays.length?`<div class="pk-pays">${pays.map(r=>`<span class="pk-chip">${r[0].replace('Paid ','')} · <b>${r[1]}</b></span>`).join('')}</div>`:''}`;
+  }
+  return `<div class="pk-wrap">
+    <div class="pk-chart">
+      <div class="candle-wrap" id="${cid}"></div>
+      <div class="pk-cap">Daily candles · last 2 months</div>
+      ${t.name?`<div class="pk-name">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
+    </div>
+    <div class="pk-main"><div class="pk-grid">${tiles}</div>${extra}</div>
+    <div class="pk-text">
+      <div class="trd-thesis">${t.thesis||''}</div>
+      ${t.catalyst?`<div class="trd-thesis" style="margin-top:8px"><span class="pk-ai">AI COMMENTARY · </span>${t.catalyst}</div>`:''}
+      ${t.source?`<div class="pk-src">Source: ${t.source}</div>`:''}
+      <a href="/deep-dive.html?ticker=${encodeURIComponent(t.setup||'')}" class="pk-dd">→ Open Deep Dive</a>
+    </div>
+  </div>`;
+}
+function _pkCloseAll(grid){
+  grid.querySelectorAll('.pk-panel').forEach(p=>p.remove());
+  grid.querySelectorAll('.trd-card.open').forEach(c=>c.classList.remove('open'));
+}
+// Cards stay where they are; the clicked card's details open as a full-width panel
+// directly under that card's row. One panel per grid at a time.
+function togglePickCard(card,gridId,i){
+  const grid=document.getElementById(gridId), t=(_pkData[gridId]||[])[i];
+  if(!grid||!t) return;
+  const wasOpen=card.classList.contains('open');
+  _pkCloseAll(grid);
+  if(wasOpen) return;
+  const sameRow=[...grid.querySelectorAll('.trd-card')].filter(c=>c.offsetTop===card.offsetTop);
+  const last=sameRow[sameRow.length-1]||card;
+  const cid=`${gridId}_candle_${i}`;
+  const panel=document.createElement('div');
+  panel.className='pk-panel';
+  panel.innerHTML=_pkDetail(t,cid);
+  card.classList.add('open');
+  last.after(panel);
+  if(t.setup) setTimeout(()=>fetchAndRenderCandles(t.setup,cid),30);
+}
+let _pkW=window.innerWidth;
+window.addEventListener('resize',()=>{   // row membership changes with width, so close open panels
+  if(window.innerWidth===_pkW) return; _pkW=window.innerWidth;
+  document.querySelectorAll('.trades-grid').forEach(_pkCloseAll);
+});
 function renderPickCards(gridId,secId,items,prefix){
   const el=document.getElementById(gridId); if(!el) return;
+  _pkData[gridId]=items||[];
   const sec=secId?document.getElementById(secId):null;
   if(!items||!items.length){ if(sec) sec.style.display='none'; else el.innerHTML=''; return; }
   if(sec) sec.style.display='';
@@ -1414,36 +1469,14 @@ function renderPickCards(gridId,secId,items,prefix){
       const a=f('P/E'),b=f('Free-cash-flow'),c=f('Dividend yield'),d=f('Years paid');
       if(a&&b) sum=`P/E ${a} · FCF yield ${b}`; else if(c&&d) sum=`Yield ${c} · ${d} yrs paid`;
     }
-    const tiles=(t.metrics?_momTiles(t.metrics):(t.rows||[])).map(x=>_pkTile(x[0],x[1],x[2])).join('');
-    let extra='';
-    if(t.extra_rows&&t.extra_rows.length){
-      const yrs=t.extra_rows.filter(r=>!/^Paid /.test(r[0])), pays=t.extra_rows.filter(r=>/^Paid /.test(r[0]));
-      extra=`<div class="pk-sec">${t.extra_title||''}</div>
-        <div class="pk-grid">${yrs.map(r=>_pkTile(r[0],r[1])).join('')}</div>
-        ${pays.length?`<div class="pk-pays">${pays.map(r=>`<span class="pk-chip">${r[0].replace('Paid ','')} · <b>${r[1]}</b></span>`).join('')}</div>`:''}`;
-    }
-    return `<div class="trd-card trd-stock" onclick="toggleTrdCard(this)" data-sym="${sym}" data-candle-id="${cid}">
+    // Collapsed card only; the detail panel is built on click and inserted under this card's row
+    return `<div class="trd-card trd-stock" onclick="togglePickCard(this,'${gridId}',${i})">
       <div class="trd-top">
         <div class="trd-ticker-row"><span class="trd-ticker">${sym}</span><span class="trd-badge badge-stock">STOCK</span></div>
         <div class="trd-price-row" id="${prefix}price${i}"><span class="trd-px">—</span><span class="trd-chg" style="color:var(--muted2)">—</span></div>
         ${sum?`<div class="pk-sum">${sum}</div>`:''}
       </div>
       <span class="trd-toggle">▾</span>
-      <div class="trd-body">
-        <div class="pk-wrap">
-          <div class="pk-chart">
-            <div class="candle-wrap" id="${cid}"></div>
-            ${t.name?`<div class="pk-name">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
-          </div>
-          <div class="pk-main"><div class="pk-grid">${tiles}</div>${extra}</div>
-          <div class="pk-text">
-            <div class="trd-thesis">${t.thesis||''}</div>
-            ${t.catalyst?`<div class="trd-thesis" style="margin-top:8px"><span class="pk-ai">AI COMMENTARY · </span>${t.catalyst}</div>`:''}
-            ${t.source?`<div class="pk-src">Source: ${t.source}</div>`:''}
-            <a href="/deep-dive.html?ticker=${encodeURIComponent(sym)}" class="pk-dd" onclick="event.stopPropagation()">→ Open Deep Dive</a>
-          </div>
-        </div>
-      </div>
     </div>`;
   }).join('');
   fetchMomentumPrices(items.map(t=>t.setup).filter(Boolean)).then(prices=>{
