@@ -650,7 +650,7 @@ def _enrich_econ_events(events: list) -> list:
                 obs_l = fut.result(timeout=10)
                 results[name] = _fmt(obs_l, fmt_type, suffix)
                 # Monthly series only (quarterly GDP / weekly claims get no ref label)
-                if obs_l and fmt_type in ("mom_pct", "diff_k", "level"):
+                if obs_l and fmt_type in ("mom_pct", "diff_k"):   # not UMich: its survey covers the current month
                     refs[name] = _next_month_label(obs_l[0].get("date", ""))
             except Exception:
                 results[name] = ""
@@ -1614,6 +1614,372 @@ def _result_summary(r: dict) -> str:
     if r.get("previous"): s += f"; previous {r['previous']}"
     return s
 
+# ══ MOMENTUM SCREEN — rule-based (academic factor score + chartist trend filter) ══
+# Score  : volatility-adjusted 6-1 and 12-1 month return (skip last month), cross-sectional z-scores
+#          (Jegadeesh & Titman 1993; same family as MSCI momentum indices).
+# Filter : trend template — price > 150/200-day MA, 150 > 200, 200-day rising, 50 > 150,
+#          within 25% of 52-week high, >=30% above 52-week low, relative strength percentile >= 70,
+#          last month not down more than 10%, minimum liquidity.
+# AI     : never picks stocks or states numbers; it only adds a catalyst sentence from headlines.
+_MOM_TTL = 8 * 3600
+_mom_mem: dict = {"at": 0.0, "data": None}
+
+def _mom_download(tickers: list) -> dict:
+    out: dict = {}
+    for i in range(0, len(tickers), 80):
+        chunk = tickers[i:i+80]
+        try:
+            df = yf.download(chunk, period="15mo", interval="1d", auto_adjust=True,
+                             group_by="ticker", threads=True, progress=False)
+        except Exception:
+            continue
+        for t in chunk:
+            try:
+                sub = df[t] if isinstance(df.columns, pd.MultiIndex) else df
+                sub = sub[["Close", "Volume"]].dropna(subset=["Close"])
+                if len(sub) >= 253:
+                    out[t] = sub
+            except Exception:
+                pass
+    return out
+
+def _mom_metrics(sub) -> dict | None:
+    import math as _m
+    c = sub["Close"].astype(float); v = sub["Volume"].astype(float).fillna(0)
+    if len(c) < 253: return None
+    last = float(c.iloc[-1])
+    r12 = float(c.iloc[-22]/c.iloc[-253]-1)       # 12-1 months
+    r6  = float(c.iloc[-22]/c.iloc[-127]-1)       # 6-1 months
+    r1m = float(last/c.iloc[-22]-1)
+    vol = float(c.pct_change().dropna().iloc[-252:].std() * _m.sqrt(252))
+    if not vol or vol != vol: return None
+    hi = float(c.iloc[-252:].max()); lo = float(c.iloc[-252:].min())
+    return {"price": last, "r12": r12, "r6": r6, "r1m": r1m, "vol": vol,
+            "ma50": float(c.iloc[-50:].mean()), "ma150": float(c.iloc[-150:].mean()),
+            "ma200": float(c.iloc[-200:].mean()), "ma200_prev": float(c.iloc[-221:-21].mean()),
+            "hi": hi, "lo": lo, "dollar_vol": float((c.iloc[-50:]*v.iloc[-50:]).mean())}
+
+def _compute_momentum_screen() -> dict:
+    us = list(dict.fromkeys(_INDEX_TICKERS["sp500"] + _INDEX_TICKERS["nasdaq100"]))
+    uk = list(dict.fromkeys(_INDEX_TICKERS["ftse100"]))
+    frames = _mom_download(us + uk + ["^GSPC", "^FTSE"])
+    bench = {}
+    for k in ("^GSPC", "^FTSE"):
+        bm = _mom_metrics(frames[k]) if k in frames else None
+        if bm: bench[k] = (bm["r12"] + bm["r6"]) / 2
+    rows = []
+    for sym in us + uk:
+        if sym not in frames: continue
+        m = _mom_metrics(frames[sym])
+        if not m: continue
+        is_uk = sym.endswith(".L")
+        bk = "^FTSE" if is_uk else "^GSPC"
+        if bk not in bench: continue
+        m.update({"sym": sym, "is_uk": is_uk, "bench": "FTSE 100" if is_uk else "S&P 500",
+                  "excess": (m["r12"] + m["r6"]) / 2 - bench[bk]})
+        rows.append(m)
+    if len(rows) < 50:
+        return {"picks": [], "universe": len(rows), "passed": 0, "error": "insufficient data"}
+    df = pd.DataFrame(rows)
+    def z(s): return ((s - s.mean()) / s.std()).clip(-3, 3)
+    df["score"] = (z(df["r6"] / df["vol"]) + z(df["r12"] / df["vol"])) / 2
+    df["rs_pct"] = df["excess"].rank(pct=True) * 100
+    liq = df.apply(lambda r: (r["dollar_vol"] / 100 >= 10e6) if r["is_uk"] else (r["dollar_vol"] >= 25e6), axis=1)
+    ok = ((df["price"] > df["ma150"]) & (df["price"] > df["ma200"]) & (df["ma150"] > df["ma200"]) &
+          (df["ma200"] > df["ma200_prev"]) & (df["ma50"] > df["ma150"]) &
+          (df["price"] >= 0.75 * df["hi"]) & (df["price"] >= 1.30 * df["lo"]) &
+          (df["rs_pct"] >= 70) & (df["r1m"] > -0.10) & liq & (df["score"] > 0))
+    cand = df[ok].sort_values("score", ascending=False).reset_index(drop=True)
+    passed = int(len(cand))
+    # Names + sectors for the top candidates only (keeps it fast)
+    top = cand.head(12)      # no sector / country caps: the best 12 by score, wherever they are
+    info: dict = {}
+    def _info(sym):
+        try:
+            i = yf.Ticker(sym).info or {}
+            info[sym] = (i.get("shortName") or i.get("longName") or sym, i.get("sector") or "Other")
+        except Exception:
+            info[sym] = (sym, "Other")
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        list(ex.map(_info, list(top["sym"])))
+    picks: list = []
+    for rank, r in top.iterrows():
+        name, sector = info.get(r["sym"], (r["sym"], "Other"))
+        picks.append({
+            "symbol": r["sym"], "name": name, "sector": sector, "rank": int(rank) + 1,
+            "price": round(r["price"], 2), "benchmark": r["bench"],
+            "r12_pct": round(r["r12"]*100, 1), "r6_pct": round(r["r6"]*100, 1), "r1m_pct": round(r["r1m"]*100, 1),
+            "excess_pct": round(r["excess"]*100, 1), "off_high_pct": round((1 - r["price"]/r["hi"])*100, 1),
+            "vol_pct": round(r["vol"]*100, 0), "rs_pct": round(float(r["rs_pct"]), 0),
+            "score": round(float(r["score"]), 2),
+        })
+        if len(picks) >= 12: break
+    return {"picks": picks, "universe": int(len(df)), "passed": passed,
+            "computed_at": datetime.now().isoformat()}
+
+def _get_momentum_screen() -> dict:
+    now_ts = time.time()
+    if _mom_mem["data"] and now_ts - _mom_mem["at"] < _MOM_TTL:
+        return _mom_mem["data"]
+    path = f"{_DATA_DIR}/fintiq_momentum_cache.json"
+    try:
+        with open(path) as fh: disk = json.load(fh)
+        if now_ts - disk.get("_at", 0) < _MOM_TTL:
+            _mom_mem.update({"at": disk["_at"], "data": disk["data"]}); return disk["data"]
+    except Exception:
+        pass
+    try:
+        data = _compute_momentum_screen()
+        if data.get("picks"):
+            _mom_mem.update({"at": now_ts, "data": data})
+            try:
+                with open(path, "w") as fh: json.dump({"_at": now_ts, "data": data}, fh)
+            except Exception: pass
+        return data
+    except Exception as e:
+        print(f"[MOMENTUM] failed: {e}", flush=True)
+        return _mom_mem["data"] or {"picks": [], "universe": 0, "passed": 0, "error": str(e)}
+
+def _momentum_reason(p: dict) -> str:
+    return (f"Ranked #{p['rank']} of the stocks passing the trend filter. 12-1 month return {p['r12_pct']:+.0f}%, "
+            f"6-1 month {p['r6_pct']:+.0f}% (annualised volatility {p['vol_pct']:.0f}%); "
+            f"{p['excess_pct']:+.0f} points vs {p['benchmark']}; {p['off_high_pct']:.0f}% below its 52-week high; "
+            f"above its 50/150/200-day averages; relative-strength percentile {p['rs_pct']:.0f}.")
+
+# ══ VALUE & DIVIDEND SCREENS — rule-based, Yahoo Finance data, no AI ══
+# Value    : multi-factor cheapness vs SECTOR peers (earnings yield, FCF yield, EBITDA/EV, book-to-market),
+#            positive earnings + FCF, market cap >= $2B, Piotroski F-score >= 6 as a value-trap guardrail.
+# Dividend : yield 2.5-8%, >=10 years paid with no cut (median payment/yr), 5y growth >= 0,
+#            payout <= 75% of earnings, <= 80% of FCF, net debt/EBITDA <= 3.5.
+# Excluded : Financial Services (banks, insurers etc.) and Real Estate/REITs. No sector or country caps.
+_VD_TTL = 24 * 3600
+_vd_mem: dict = {"at": 0.0, "data": None}
+_VD_EXCLUDE_SECTORS = {"Financial Services", "Real Estate"}
+
+def _cur_fmt(v, cur: str) -> str:
+    try:
+        if cur in ("GBp", "GBX"): return f"{v:.1f}p"
+        symbol = {"USD": "$", "GBP": "£", "EUR": "€"}.get(cur, "")
+        return f"{symbol}{v:.2f}"
+    except Exception:
+        return "—"
+
+def _vd_collect(sym: str):
+    i = None
+    for _ in range(2):
+        try:
+            i = yf.Ticker(sym).info or {}
+            if i.get("marketCap"): break
+        except Exception:
+            time.sleep(0.5)
+    if not i or not i.get("marketCap"): return None
+    g = i.get
+    return {"sym": sym, "is_uk": sym.endswith(".L"), "name": g("shortName") or g("longName") or sym,
+            "sector": g("sector") or "Other", "industry": g("industry") or "", "mcap": g("marketCap"),
+            "price": g("currentPrice") or g("regularMarketPrice"), "cur": g("currency") or "USD",
+            "pe": g("trailingPE"), "pb": g("priceToBook"), "ev_ebitda": g("enterpriseToEbitda"),
+            "fcf": g("freeCashflow"), "ebitda": g("ebitda"), "eps": g("trailingEps"), "payout": g("payoutRatio"),
+            "div_rate": g("dividendRate") or g("trailingAnnualDividendRate"), "shares": g("sharesOutstanding"),
+            "debt": g("totalDebt"), "cash": g("totalCash")}
+
+def _vd_df(rows: list):
+    df = pd.DataFrame(rows)
+    for c in ("mcap", "price", "pe", "pb", "ev_ebitda", "fcf", "ebitda", "eps", "payout", "div_rate", "shares", "debt", "cash"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+def _piotroski(sym: str):
+    """Piotroski F-score (0-9) from annual statements. Returns (score, tests_available)."""
+    try:
+        t = yf.Ticker(sym)
+        inc, bs, cf = t.financials, t.balance_sheet, t.cashflow
+        def val(df, names, k):
+            try:
+                if df is None or df.empty or k >= len(df.columns): return None
+                for n in names:
+                    if n in df.index:
+                        x = df.loc[n].iloc[k]
+                        if pd.notna(x): return float(x)
+            except Exception:
+                pass
+            return None
+        ni0, ni1 = val(inc, ["Net Income"], 0), val(inc, ["Net Income"], 1)
+        ta0, ta1 = val(bs, ["Total Assets"], 0), val(bs, ["Total Assets"], 1)
+        cfo0 = val(cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"], 0)
+        ltd0, ltd1 = val(bs, ["Long Term Debt"], 0), val(bs, ["Long Term Debt"], 1)
+        ca0, ca1 = val(bs, ["Current Assets"], 0), val(bs, ["Current Assets"], 1)
+        cl0, cl1 = val(bs, ["Current Liabilities"], 0), val(bs, ["Current Liabilities"], 1)
+        sh0, sh1 = val(bs, ["Ordinary Shares Number", "Share Issued"], 0), val(bs, ["Ordinary Shares Number", "Share Issued"], 1)
+        gp0, gp1 = val(inc, ["Gross Profit"], 0), val(inc, ["Gross Profit"], 1)
+        rv0, rv1 = val(inc, ["Total Revenue"], 0), val(inc, ["Total Revenue"], 1)
+        roa0 = ni0 / ta0 if ni0 is not None and ta0 else None
+        roa1 = ni1 / ta1 if ni1 is not None and ta1 else None
+        sig = [
+            None if roa0 is None else roa0 > 0,
+            None if cfo0 is None else cfo0 > 0,
+            None if roa0 is None or roa1 is None else roa0 > roa1,
+            None if cfo0 is None or roa0 is None or not ta0 else cfo0 / ta0 > roa0,
+            None if None in (ltd0, ltd1) or not ta0 or not ta1 else ltd0 / ta0 <= ltd1 / ta1,
+            None if None in (ca0, ca1, cl0, cl1) or not cl0 or not cl1 else ca0 / cl0 >= ca1 / cl1,
+            None if sh0 is None or sh1 is None else sh0 <= sh1 * 1.005,
+            None if None in (gp0, gp1, rv0, rv1) or not rv0 or not rv1 else gp0 / rv0 > gp1 / rv1,
+            None if None in (rv0, rv1) or not ta0 or not ta1 else rv0 / ta0 > rv1 / ta1,
+        ]
+        return sum(1 for x in sig if x), sum(1 for x in sig if x is not None)
+    except Exception:
+        return 0, 0
+
+def _screen_value(df) -> list:
+    e = df[(~df["sector"].isin(_VD_EXCLUDE_SECTORS)) & (df["mcap"] >= 2e9) & (df["pe"] > 0) & (df["fcf"] > 0)].copy()
+    if len(e) < 30: return []
+    e["ey"] = 1 / e["pe"]; e["fy"] = e["fcf"] / e["mcap"]
+    e["eb"] = (1 / e["ev_ebitda"]).where(e["ev_ebitda"] > 0)
+    e["bm"] = (1 / e["pb"]).where(e["pb"] > 0)
+    big = e["sector"].map(e["sector"].value_counts()) >= 8        # rank within sector when it has enough peers
+    ranks = pd.DataFrame(index=e.index)
+    for c in ("ey", "fy", "eb", "bm"):
+        ranks[c] = e.groupby("sector")[c].rank(pct=True).where(big, e[c].rank(pct=True))
+    e["vscore"] = ranks.mean(axis=1).where(ranks.notna().sum(axis=1) >= 3)
+    e["med_pe"] = e.groupby("sector")["pe"].transform("median").where(big, e["pe"].median())
+    cand = e.dropna(subset=["vscore"]).sort_values("vscore", ascending=False).head(40)
+    fscores: dict = {}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for sym, res in zip(list(cand["sym"]), ex.map(_piotroski, list(cand["sym"]))): fscores[sym] = res
+    picks: list = []
+    for _, r in cand.iterrows():
+        sc, av = fscores.get(r["sym"], (0, 0))
+        if sc < 6 or av < 7: continue
+        disc = (1 - r["pe"] / r["med_pe"]) * 100
+        cmp_txt = f"{abs(disc):.0f}% {'below' if disc >= 0 else 'above'} the sector median of {r['med_pe']:.1f}x"
+        why = (f"Cheap relative to {r['sector']} peers: P/E {r['pe']:.1f}x ({cmp_txt}), free-cash-flow yield "
+               f"{r['fy']*100:.1f}%" + (f", EV/EBITDA {r['ev_ebitda']:.1f}x" if pd.notna(r["ev_ebitda"]) and r["ev_ebitda"] > 0 else "") +
+               (f", price/book {r['pb']:.1f}x" if pd.notna(r["pb"]) and r["pb"] > 0 else "") +
+               f". Piotroski F-score {sc}/9: the company is profitable and improving, so it is cheap without being distressed.")
+        rows = [["P/E (trailing)", f"{r['pe']:.1f}x · sector median {r['med_pe']:.1f}x"],
+                ["Free-cash-flow yield", f"{r['fy']*100:.1f}%"],
+                ["EV/EBITDA", f"{r['ev_ebitda']:.1f}x" if pd.notna(r["ev_ebitda"]) and r["ev_ebitda"] > 0 else "—"],
+                ["Price/Book", f"{r['pb']:.1f}x" if pd.notna(r["pb"]) and r["pb"] > 0 else "—"],
+                ["Piotroski F-score", f"{sc} / 9"],
+                ["Market cap", f"{r['mcap']/1e9:.1f}B"]]
+        picks.append({"setup": r["sym"], "type": "stock", "name": r["name"], "sector": r["sector"],
+                      "thesis": why, "rows": rows,
+                      "source": "Fintiq value screen · Yahoo Finance fundamentals"})
+        if len(picks) >= 12: break
+    return picks
+
+def _div_series(sym: str):
+    try:
+        s = yf.Ticker(sym).dividends
+        if s is None or len(s) < 20: return None
+        idx = pd.to_datetime(s.index)
+        if getattr(idx, "tz", None) is not None: idx = idx.tz_localize(None)
+        return pd.Series(s.values.astype(float), index=idx)
+    except Exception:
+        return None
+
+def _div_metrics(s, price, is_uk: bool):
+    ly = datetime.now().year - 1
+    scale = 1.0
+    ttm_raw = float(s[s.index > pd.Timestamp.now() - pd.Timedelta(days=365)].sum())
+    if is_uk and price and ttm_raw and ttm_raw / price < 0.005: scale = 100.0     # Yahoo gave GBP, price is in pence
+    s = s * scale
+    g = s.groupby(s.index.year)
+    med = g.median().to_dict(); ann = g.sum().to_dict(); cnt = g.count().to_dict()
+    if any(med.get(y, 0) <= 0 for y in range(ly - 9, ly + 1)): return None        # 10 consecutive paying years
+    for y in range(ly - 8, ly + 1):
+        if med[y] < 0.97 * med[y - 1]: return None                                  # no cut in typical payment
+    cagr = (med[ly] / med[ly - 5]) ** (1 / 5) - 1
+    if cagr < 0: return None
+    streak = 0; y = ly
+    while (y - 1) in med and med[y] > med[y - 1] * 1.001: streak += 1; y -= 1
+    n_paid = 1; y = ly
+    while (y - 1) in med and med[y - 1] > 0 and med[y] >= 0.97 * med[y - 1]: n_paid += 1; y -= 1
+    ttm = ttm_raw * scale
+    return {"cagr": cagr * 100, "streak": streak, "years_paid": n_paid, "ttm": ttm,
+            "yield": ttm / price * 100 if price else None,
+            "annual": [(y_, ann[y_], cnt[y_]) for y_ in (ly - 2, ly - 1, ly) if y_ in ann],
+            "payments": [(d.strftime("%d %b %Y"), float(a)) for d, a in s.tail(4).items()]}
+
+def _screen_dividend(df) -> list:
+    e = df[(~df["sector"].isin(_VD_EXCLUDE_SECTORS)) & (df["mcap"] >= 2e9) & (df["eps"] > 0) &
+           (df["div_rate"] > 0) & (df["price"] > 0)].copy()
+    e["payout_e"] = e["payout"].where(e["payout"] > 0, e["div_rate"] / e["eps"])
+    e["fcf_payout"] = (e["div_rate"] * e["shares"] / e["fcf"]).where(e["fcf"] > 0)
+    e["nd_ebitda"] = ((e["debt"].fillna(0) - e["cash"].fillna(0)) / e["ebitda"]).where(e["ebitda"] > 0)
+    e = e[(e["payout_e"] <= 0.75) & (e["fcf_payout"] <= 0.8) & (e["nd_ebitda"] <= 3.5)]
+    if e.empty: return []
+    series: dict = {}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for sym, s in zip(list(e["sym"]), ex.map(_div_series, list(e["sym"]))): series[sym] = s
+    out = []
+    for _, r in e.iterrows():
+        s = series.get(r["sym"])
+        if s is None: continue
+        m = _div_metrics(s, float(r["price"]), bool(r["is_uk"]))
+        if not m or m["yield"] is None or not (2.5 <= m["yield"] <= 8.0): continue
+        out.append((r, m))
+    if not out: return []
+    t = pd.DataFrame({"y": [m["yield"] for _, m in out], "g": [m["cagr"] for _, m in out],
+                      "p": [-r["fcf_payout"] for r, _ in out], "s": [min(m["streak"], 25) for _, m in out]})
+    score = t.rank(pct=True).mean(axis=1)
+    order = sorted(range(len(out)), key=lambda i: -score.iloc[i])[:12]
+    picks: list = []
+    for i in order:
+        r, m = out[i]; cur = r["cur"]
+        pay_pct = r["payout_e"] * 100; fcfp = r["fcf_payout"] * 100
+        why = (f"Yields {m['yield']:.1f}% and has paid a dividend every year for {m['years_paid']}+ years without cutting it, "
+               f"growing about {m['cagr']:.1f}% a year over the last 5 years ({m['streak']} straight years of increases). "
+               f"It is well covered: {pay_pct:.0f}% of earnings and {fcfp:.0f}% of free cash flow, with net debt of {r['nd_ebitda']:.1f}x EBITDA.")
+        rows = [["Dividend yield (last 12 months)", f"{m['yield']:.1f}%"],
+                ["Payout vs earnings", f"{pay_pct:.0f}%"],
+                ["Payout vs free cash flow", f"{fcfp:.0f}%"],
+                ["5-yr dividend growth (per year)", f"{m['cagr']:+.1f}%"],
+                ["Consecutive years of increases", str(m["streak"])],
+                ["Years paid without a cut", f"{m['years_paid']}+"],
+                ["Net debt / EBITDA", f"{r['nd_ebitda']:.1f}x"]]
+        extra = [[f"{y_} total ({c_} payment{'s' if c_ != 1 else ''})", _cur_fmt(a_, cur)] for y_, a_, c_ in m["annual"]]
+        extra += [[f"Paid {d_}", _cur_fmt(a_, cur)] for d_, a_ in reversed(m["payments"])]
+        picks.append({"setup": r["sym"], "type": "stock", "name": r["name"], "sector": r["sector"],
+                      "thesis": why, "rows": rows,
+                      "extra_title": "Dividend per share — last 3 years and latest 4 payments", "extra_rows": extra,
+                      "source": "Fintiq dividend screen · Yahoo Finance dividend history"})
+    return picks
+
+def _compute_value_dividend() -> dict:
+    syms = list(dict.fromkeys(_INDEX_TICKERS["sp500"] + _INDEX_TICKERS["nasdaq100"] + _INDEX_TICKERS["ftse100"]))
+    rows: list = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for r in ex.map(_vd_collect, syms):
+            if r: rows.append(r)
+    if len(rows) < 100:
+        return {"value": [], "dividend": [], "universe": len(rows), "error": "insufficient data"}
+    df = _vd_df(rows)
+    return {"value": _screen_value(df), "dividend": _screen_dividend(df),
+            "universe": int(len(df)), "computed_at": datetime.now().isoformat()}
+
+def _get_value_dividend() -> dict:
+    now_ts = time.time()
+    if _vd_mem["data"] and now_ts - _vd_mem["at"] < _VD_TTL:
+        return _vd_mem["data"]
+    path = f"{_DATA_DIR}/fintiq_valdiv_cache.json"
+    try:
+        with open(path) as fh: disk = json.load(fh)
+        if now_ts - disk.get("_at", 0) < _VD_TTL:
+            _vd_mem.update({"at": disk["_at"], "data": disk["data"]}); return disk["data"]
+    except Exception:
+        pass
+    try:
+        data = _compute_value_dividend()
+        if data.get("value") or data.get("dividend"):
+            _vd_mem.update({"at": now_ts, "data": data})
+            try:
+                with open(path, "w") as fh: json.dump({"_at": now_ts, "data": data}, fh)
+            except Exception: pass
+        return data
+    except Exception as e:
+        print(f"[VALDIV] failed: {e}", flush=True)
+        return _vd_mem["data"] or {"value": [], "dividend": [], "universe": 0, "error": str(e)}
+
 def _build_fact_drivers(econ: list, earnings_today: list, geo_news: list, corp_news: list, today_str: str) -> list:
     """Today's Drivers from HARD sources only (official calendar, earnings calendar, real headlines).
     The AI later adds a one-sentence commentary per driver — it never creates the driver itself."""
@@ -1714,6 +2080,10 @@ def _generate_bulletin() -> dict:
     # Parallel: RSS news, FRED/FOMC calendar, yfinance earnings, sector data
     # NOTE: _fetch_all_market_news runs SYNCHRONOUSLY (not in the pool) so Tavily
     # request errors surface clearly in logs without being hidden by future timeouts.
+    # Momentum screen runs in the background while the other data loads (cached 8h)
+    _mom_pool = ThreadPoolExecutor(max_workers=2)
+    _f_mom = _mom_pool.submit(_get_momentum_screen)
+    _f_vd  = _mom_pool.submit(_get_value_dividend)       # value + dividend screens (cached 24h)
     with ThreadPoolExecutor(max_workers=5) as _ex:
         _f_news    = _ex.submit(_fetch_rss_news)
         _f_econ    = _ex.submit(_fetch_econ_calendar_v2)
@@ -1816,11 +2186,31 @@ def _generate_bulletin() -> dict:
     results_txt = "\n".join(f"- {r_['date']}: {_result_summary(r_)} (source: {r_['source']})"
                             for r_ in recent_results) or "None found in the last few days."
 
+    # Momentum screen result (rule-based). Wait for the background job if still running.
+    try:
+        momentum = _f_mom.result(timeout=150)
+    except Exception as _me:
+        print(f"[MOMENTUM] unavailable: {_me}", flush=True)
+        momentum = {"picks": [], "universe": 0, "passed": 0}
+    try:
+        valdiv = _f_vd.result(timeout=120)
+    except Exception as _ve:
+        # Still computing: the job keeps running in the background and caches its result for the next refresh
+        print(f"[VALDIV] not ready this run: {_ve}", flush=True)
+        valdiv = {"value": [], "dividend": []}
+    finally:
+        _mom_pool.shutdown(wait=False)
+    mom_picks = momentum.get("picks", [])
+    for i, p_ in enumerate(mom_picks, 1): p_["cid"] = f"M{i}"
+
     comment_items_txt = "\n".join(
         f"{d['id']}: {d['event']} | {d['facts']} (source: {d['source']})" for d in fact_drivers + [
             {"id": r["id"], "event": r["title"], "facts": r["facts"], "source": r["source"]} for r in fact_risks] + [
             {"id": r_["cid"], "event": f"{r_['country']} {r_['event']}", "facts": _result_summary(r_), "source": r_["source"]}
-            for r_ in recent_results[:6]])
+            for r_ in recent_results[:6]] + [
+            {"id": p_["cid"], "event": f"{p_['symbol']} ({p_['name']}, {p_['sector']}) — momentum screen pick",
+             "facts": "Selected by Fintiq's price-momentum screen. Needs a news catalyst sentence only if a headline mentions it.",
+             "source": "Fintiq momentum screen (Yahoo Finance prices)"} for p_ in mom_picks])
 
     import json as _json
 
@@ -1909,26 +2299,9 @@ def _generate_bulletin() -> dict:
         '"macro_pulse":"6-8 sentences in plain English. Start by stating clearly whether markets are broadly rising or falling today and the single biggest reason. Explain what is moving bond yields, the dollar, and gold and why each matters to stock investors. Use specific data points from the live data and web research — avoid vague generalisations. End by naming the biggest risk investors face right now and what would need to happen for it to go away.",'
         '"equity_flow":"6-8 sentences in plain English. Name which sectors are rising and falling today with specific ETF percentage figures. Explain in everyday language why money is moving this way — which earnings, news events, or economic data are driving it. Name 1-2 specific stocks that are making headlines and explain what they did and why it matters.",'
         '"overnight_wires":"3-4 sentences in plain English. What happened in Asian and European markets last night, with specific index levels. Explain what this tells us about how US markets are likely to open today.",'
-        '"trade_ideas":['
-        'MOMENTUM SPOTLIGHT — Select the 12 individual STOCKS (no ETFs, no funds) with the strongest PRICE MOMENTUM right now across US, UK and European markets. '
-        'Industry definition of momentum: consistent upward price movement over the past 3-12 months, recent outperformance versus their home index, AND a specific catalyst (earnings beat, analyst upgrade, product launch, macro tailwind) reinforcing the trend TODAY. '
-        'Coverage rules: at least 8 must be US-listed (NYSE/NASDAQ tickers). For UK stocks use their US ADR ticker (e.g. SHEL, BP, AZN, RIO, ULVR, HSBC, BARC). For European stocks use their US-listed ADR or primary ticker (e.g. ASML, SAP, TTE, SIE, MC). '
-        'Do NOT include index ETFs, sector ETFs, or mutual funds. Do NOT include stocks in downtrends. Do NOT include speculative penny stocks. '
-        'Return exactly 12 objects, all with "type":"stock".'
-        '{{"setup":"US stock ticker (e.g. NVDA)","type":"stock","thesis":"Plain English: what drove price strength recently, what specific catalyst is fresh TODAY, what % it has moved and over what period, why this matters now. No jargon."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"US stock ticker","type":"stock","thesis":"..."}},'
-        '{{"setup":"UK ADR ticker (e.g. SHEL, AZN, BP, RIO, HSBC) or strong US stock","type":"stock","thesis":"..."}},'
-        '{{"setup":"EU ADR ticker (e.g. ASML, SAP, TTE, SIE) or strong US stock","type":"stock","thesis":"..."}},'
-        '{{"setup":"Materials or commodity-linked stock with momentum (e.g. NEM, FCX, SLB, FSLR, AA)","type":"stock","thesis":"Link to the commodity price move. Explain why the commodity is rising and what it means for this stock."}},'
-        '{{"setup":"Financial or healthcare stock with momentum","type":"stock","thesis":"..."}}],'
         '"verified":true}}\n\n'
-        f"COMMENTARY ITEMS — the 'commentary' object must contain one key per ID below (D1.., R1..). The items themselves are already fixed and sourced; you only write the one-sentence commentary:\n{comment_items_txt}\n"
+        f"COMMENTARY ITEMS — the 'commentary' object must contain one key per ID below (D1.., R1.., J1.., M1..). The items themselves are already fixed and sourced; you only write the one-sentence commentary.\n"
+        f"For M items (momentum screen picks): the screen already chose the stock from price data. Write the catalyst sentence ONLY if a NEWS HEADLINE or LIVE WEB RESEARCH item above mentions that company; otherwise write exactly: No fresh headline catalyst today. Never state any number, price or percentage for M items.\n{comment_items_txt}\n"
     )
 
     if not ANTHROPIC_API_KEY: raise RuntimeError("ANTHROPIC_API_KEY not set")
@@ -1965,6 +2338,18 @@ def _generate_bulletin() -> dict:
                 r_["commentary"] = str(_cm.get(r_["id"], "") or "")
             for r_ in recent_results:
                 r_["commentary"] = str(_cm.get(r_.get("cid", ""), "") or "")
+            parsed["trade_ideas"] = [{
+                "setup": p_["symbol"], "type": "stock", "name": p_["name"], "sector": p_["sector"],
+                "thesis": _momentum_reason(p_),
+                "catalyst": str(_cm.get(p_["cid"], "") or ""),
+                "metrics": {k: p_[k] for k in ("r12_pct", "r6_pct", "r1m_pct", "excess_pct", "off_high_pct",
+                                                  "vol_pct", "rs_pct", "benchmark", "rank")},
+                "source": "Fintiq momentum screen · Yahoo Finance daily prices",
+            } for p_ in mom_picks]
+            parsed["value_ideas"]    = valdiv.get("value", [])
+            parsed["dividend_ideas"] = valdiv.get("dividend", [])
+            parsed["momentum_meta"] = {"universe": momentum.get("universe", 0), "passed": momentum.get("passed", 0),
+                                       "computed_at": momentum.get("computed_at", "")}
             parsed["drivers"]        = fact_drivers
             parsed["risk_radar"]     = fact_risks
             parsed["recent_results"] = recent_results

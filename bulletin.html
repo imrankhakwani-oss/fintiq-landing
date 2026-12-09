@@ -658,8 +658,22 @@ footer a{color:var(--muted);text-decoration:none}footer a:hover{color:var(--gold
 
   <!-- MOMENTUM SPOTLIGHT -->
   <div class="sec-head"><h2>Momentum Spotlight</h2><div class="sec-rule"></div></div>
-  <p style="font-size:11px;color:var(--muted);margin:-12px 0 16px;line-height:1.5">Stocks and ETFs with strong recent price momentum. For informational purposes only — not financial advice. Always do your own research.</p>
+  <p style="font-size:11px;color:var(--muted);margin:-12px 0 16px;line-height:1.5">Rule-based screen, not an opinion: S&amp;P 500, Nasdaq-100 and FTSE 100 stocks ranked on volatility-adjusted 6- and 12-month returns (skipping the latest month), then filtered for a healthy uptrend (above the 150- and 200-day averages, near the 52-week high, top 30% relative strength vs the index). Prices from Yahoo Finance; AI only adds a news comment. A screen result is not a recommendation — for information only, not financial advice. Always do your own research.</p>
   <div class="trades-grid" id="tradesGrid"></div>
+
+  <!-- VALUE STOCKS -->
+  <div id="valueSection" style="display:none">
+    <div class="sec-head"><h2>Value Stocks</h2><div class="sec-rule"></div></div>
+    <p style="font-size:11px;color:var(--muted);margin:-12px 0 16px;line-height:1.5">Rule-based screen, not an opinion: S&amp;P 500, Nasdaq-100 and FTSE 100 companies (excluding banks, insurers and other financials, and property companies) ranked on how cheap they are against their own sector — earnings yield, free-cash-flow yield, EBITDA-to-enterprise-value and book-to-market — with a Piotroski F-score of 6 or more to filter out cheap-for-a-reason businesses. Cheap relative to peers is not the same as undervalued or a recommendation. For information only, not financial advice.</p>
+    <div class="trades-grid" id="valueGrid"></div>
+  </div>
+
+  <!-- DIVIDEND STOCKS -->
+  <div id="dividendSection" style="display:none">
+    <div class="sec-head"><h2>Dividend Stocks</h2><div class="sec-rule"></div></div>
+    <p style="font-size:11px;color:var(--muted);margin:-12px 0 16px;line-height:1.5">Rule-based screen, not an opinion: S&amp;P 500, Nasdaq-100 and FTSE 100 companies (excluding banks, insurers and other financials, and property companies) yielding 2.5%–8%, with at least 10 years of dividends and no cut, non-negative 5-year dividend growth, payout of no more than 75% of earnings and 80% of free cash flow, and net debt no more than 3.5x EBITDA. Past dividends are not a guarantee of future payments. For information only, not financial advice.</p>
+    <div class="trades-grid" id="dividendGrid"></div>
+  </div>
 
   <!-- EPS TRACKER -->
   <div class="sec-head"><h2>Earnings Tracker</h2><div class="sec-rule"></div></div>
@@ -1360,6 +1374,57 @@ async function fetchMomentumPrices(tickers){
   }catch(e){return {};}
 }
 
+function _momMetrics(m){
+  if(!m) return '';
+  const col=v=>v>=0?'var(--green)':'var(--red)';
+  const row=(l,v,c)=>`<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0"><span style="color:var(--muted2)">${l}</span><b ${c?`style="color:${c}"`:''}>${v}</b></div>`;
+  const sg=v=>(v>=0?'+':'')+v.toFixed(0)+'%';
+  return `<div style="margin-bottom:8px">
+    ${row('12-1m return',sg(m.r12_pct),col(m.r12_pct))}
+    ${row('6-1m return',sg(m.r6_pct),col(m.r6_pct))}
+    ${row('Last month',sg(m.r1m_pct),col(m.r1m_pct))}
+    ${row('vs '+(m.benchmark||'index'),(m.excess_pct>=0?'+':'')+m.excess_pct.toFixed(0)+' pts',col(m.excess_pct))}
+    ${row('Below 52w high',m.off_high_pct.toFixed(0)+'%')}
+    ${row('Rel. strength',Math.round(m.rs_pct)+'th pct')}
+    ${row('Volatility (ann.)',Math.round(m.vol_pct)+'%')}
+  </div>`;
+}
+// Generic pick cards for the Value and Dividend sections (same look as Momentum)
+function renderPickGrid(gridId,secId,items,prefix){
+  const sec=document.getElementById(secId), el=document.getElementById(gridId);
+  if(!sec||!el) return;
+  if(!items||!items.length){sec.style.display='none';return;}
+  sec.style.display='';
+  const line=([l,v])=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:2px 0"><span style="color:var(--muted2)">${l}</span><b style="text-align:right">${v}</b></div>`;
+  el.innerHTML=items.map((t,i)=>{
+    const sym=t.setup||''; const cid=`${prefix}candle_${i}`;
+    const extra=(t.extra_rows&&t.extra_rows.length)?`<div style="margin-top:10px;margin-bottom:2px;font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2);text-transform:uppercase">${t.extra_title||''}</div>${t.extra_rows.map(line).join('')}`:'';
+    return `<div class="trd-card trd-stock" onclick="toggleTrdCard(this)" data-sym="${sym}" data-candle-id="${cid}">
+      <div class="trd-top">
+        <div class="trd-ticker-row"><span class="trd-ticker">${sym}</span><span class="trd-badge badge-stock">STOCK</span></div>
+        <div class="trd-price-row" id="${prefix}price${i}"><span class="trd-px">—</span><span class="trd-chg" style="color:var(--muted2)">—</span></div>
+      </div>
+      <span class="trd-toggle">▾</span>
+      <div class="trd-body">
+        <div class="candle-wrap" id="${cid}"></div>
+        ${t.name?`<div style="font-size:11px;color:var(--muted2);margin-bottom:6px">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
+        <div style="margin-bottom:8px">${(t.rows||[]).map(line).join('')}</div>
+        <div class="trd-thesis">${t.thesis||''}</div>
+        ${extra}
+        ${t.source?`<div style="margin-top:8px;font-size:10px;color:var(--muted2)">Source: ${t.source}</div>`:''}
+        <a href="/deep-dive.html?ticker=${encodeURIComponent(sym)}" class="trd-dd" onclick="event.stopPropagation()" style="font-size:11px;color:var(--gold);text-decoration:none;margin-top:10px;display:inline-block;font-weight:600;letter-spacing:.3px">→ Open Deep Dive</a>
+      </div>
+    </div>`;
+  }).join('');
+  fetchMomentumPrices(items.map(t=>t.setup).filter(Boolean)).then(prices=>{
+    items.forEach((t,i)=>{
+      const sym=t.setup||''; const p=prices[sym]; const row=document.getElementById(prefix+'price'+i);
+      if(!p||!row) return;
+      if(p.price!=null) row.querySelector('.trd-px').textContent=sym.endsWith('.L')?p.price.toFixed(0)+'p':'$'+p.price.toFixed(2);
+      if(p.chg_pct!=null){const up=p.chg_pct>=0,c=row.querySelector('.trd-chg');c.textContent=(up?'+':'')+p.chg_pct.toFixed(2)+'%';c.style.color=up?'var(--green)':'var(--red)';}
+    });
+  });
+}
 function renderTrades(trades){
   const el=document.getElementById('tradesGrid');
   if(!trades||!trades.length){el.innerHTML='';return;}
@@ -1386,7 +1451,11 @@ function renderTrades(trades){
       <span class="trd-toggle">▾</span>
       <div class="trd-body" id="trd${i}">
         ${candleEl}
+        ${t.name?`<div style="font-size:11px;color:var(--muted2);margin-bottom:6px">${t.name}${t.sector?` · ${t.sector}`:''}</div>`:''}
+        ${_momMetrics(t.metrics)}
         <div class="trd-thesis">${t.thesis||''}</div>
+        ${t.catalyst?`<div class="trd-thesis" style="margin-top:6px"><span style="font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--muted2)">AI COMMENTARY · </span>${t.catalyst}</div>`:''}
+        ${t.source?`<div style="margin-top:8px;font-size:10px;color:var(--muted2)">Source: ${t.source}</div>`:''}
         ${dd}
       </div>
     </div>`;
@@ -1400,7 +1469,7 @@ function renderTrades(trades){
         const p=prices[sym];
         const row=document.getElementById('trdprice'+i);
         if(!row) return;
-        if(p.price!=null) row.querySelector('.trd-px').textContent='$'+p.price.toFixed(2);
+        if(p.price!=null) row.querySelector('.trd-px').textContent=sym.endsWith('.L')?p.price.toFixed(0)+'p':'$'+p.price.toFixed(2);
         if(p.chg_pct!=null){
           const up=p.chg_pct>=0;
           const chgEl=row.querySelector('.trd-chg');
@@ -1680,6 +1749,8 @@ function render(d,md){
   renderGeoNews(d.geo_news);
   renderBusinessNews(d.business_news);
   renderTrades(d.trade_ideas);
+  renderPickGrid('valueGrid','valueSection',d.value_ideas,'val');
+  renderPickGrid('dividendGrid','dividendSection',d.dividend_ideas,'dvd');
   renderMonitors(d.global_monitors);
   renderInsights(tc.bullets);
   document.getElementById('macroPulse').textContent=d.macro_pulse||'—';
