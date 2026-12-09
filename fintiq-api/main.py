@@ -132,7 +132,7 @@ async def add_noindex_header(request, call_next):
 # ── Caches ─────────────────────────────────────────────────────────────────────
 _bulletin_cache: dict = {}; _bulletin_cached_at: float = 0.0; _BULLETIN_TTL = 12*3600  # 2× per day max (agreed 04/09)
 _bulletin_refreshing: bool = False  # True while background regeneration is in progress
-_market_cache:   dict = {}; _market_cached_at:   float = 0.0; _MARKET_TTL   = 30*60
+_market_cache:   dict = {}; _market_cached_at:   float = 0.0; _MARKET_TTL   = 5*60
 _earnings_cache: dict = {}; _earnings_cached_at: dict  = {};  _EARNINGS_TTL = 24*3600
 _earnings_refreshing: dict = {}  # per-index refresh lock
 _pair_signals_cache: dict      = {}; _pair_signals_cached_at: float = 0.0; _PAIR_SIGNALS_TTL = 12*3600
@@ -2394,6 +2394,59 @@ def _generate_bulletin() -> dict:
         except Exception: raise
     raise RuntimeError("Failed to generate bulletin after 3 attempts")
 
+# ── Market movers (S&P 500 + FTSE 100) ─────────────────────────────────────────
+_movers_cache: dict = {"movers": [], "at": 0.0, "n": 0}
+_MOVERS_TTL = 5 * 60
+_movers_lock = threading.Lock()
+
+def _compute_movers() -> tuple:
+    """% change = latest price vs previous close, from one batched Yahoo download (delayed ~15 min).
+    Gainers: 5 largest positive moves. Losers: 5 largest negative moves. Zero/flat never shown."""
+    syms = list(dict.fromkeys(_INDEX_TICKERS["sp500"] + _INDEX_TICKERS["ftse100"]))
+    df = yf.download(syms, period="5d", interval="1d", auto_adjust=False,
+                     group_by="column", progress=False, threads=True)
+    close = df["Close"]
+    rows = []
+    for sym in close.columns:
+        s = close[sym].dropna()
+        if len(s) < 2: continue
+        last, prev = float(s.iloc[-1]), float(s.iloc[-2])
+        if prev <= 0: continue
+        rows.append({"ticker": sym, "name": _MOVER_NAMES_ALL.get(sym, sym.replace(".L", "")),
+                     "flag": "🇬🇧" if sym.endswith(".L") else "🇺🇸",
+                     "chg_pct": round((last / prev - 1) * 100, 2), "price": round(last, 2)})
+    rows.sort(key=lambda x: x["chg_pct"], reverse=True)
+    gainers = [dict(m, move=f"+{m['chg_pct']:.2f}%") for m in rows if m["chg_pct"] > 0][:5]
+    losers  = [dict(m, move=f"{m['chg_pct']:.2f}%") for m in reversed(rows) if m["chg_pct"] < 0][:5]
+    return gainers + losers, len(rows)
+
+_MOVER_NAMES_ALL = {
+    "AAPL":"Apple","MSFT":"Microsoft","NVDA":"Nvidia","AMZN":"Amazon","META":"Meta","GOOGL":"Alphabet",
+    "TSLA":"Tesla","JPM":"JPMorgan","V":"Visa","UNH":"UnitedHealth","XOM":"ExxonMobil","MA":"Mastercard",
+    "SHEL.L":"Shell","AZN.L":"AstraZeneca","HSBA.L":"HSBC","ULVR.L":"Unilever","BP.L":"BP",
+    "RIO.L":"Rio Tinto","GSK.L":"GSK","BARC.L":"Barclays","LLOY.L":"Lloyds","NG.L":"National Grid",
+    "GLEN.L":"Glencore","AV.L":"Aviva","NWG.L":"NatWest","BA.L":"BAE Systems","RR.L":"Rolls-Royce",
+    "BATS.L":"BAT","VOD.L":"Vodafone","REL.L":"RELX","EXPN.L":"Experian","SSE.L":"SSE",
+}
+
+def _get_movers() -> list:
+    """Cached 5 min. If no cache yet, compute synchronously; otherwise serve cache and refresh in background."""
+    age = time.time() - _movers_cache["at"]
+    def _refresh():
+        if not _movers_lock.acquire(blocking=False): return
+        try:
+            m, n = _compute_movers()
+            if m: _movers_cache.update({"movers": m, "at": time.time(), "n": n})
+        except Exception as e:
+            print(f"[MOVERS ERROR] {e}")
+        finally:
+            _movers_lock.release()
+    if not _movers_cache["movers"]:
+        _refresh()
+    elif age > _MOVERS_TTL:
+        threading.Thread(target=_refresh, daemon=True).start()
+    return _movers_cache["movers"]
+
 # ── Market data ────────────────────────────────────────────────────────────────
 def _build_market_data() -> dict:
     fomc_days, fomc_date = _get_next_fomc()
@@ -2430,8 +2483,8 @@ def _build_market_data() -> dict:
     except: pass
 
     # Live market movers — top 5 gainers + top 5 losers across US+UK
-    movers = []
-    _MOVER_UNIVERSE = [
+    movers = _get_movers()
+    _MOVER_UNIVERSE_OLD = [
         "AAPL","MSFT","NVDA","AMZN","META","GOOGL","TSLA","JPM","V","UNH",
         "XOM","MA","COST","HD","NFLX","AMD","AVGO","BAC","WMT","CRM",
         "ABBV","LLY","MRK","QCOM","GE","INTC","MS","GS","AMGN","ADBE",
@@ -2454,25 +2507,7 @@ def _build_market_data() -> dict:
         "NWG.L":"NatWest","BA.L":"BAE Systems","RR.L":"Rolls-Royce","BATS.L":"BAT",
         "VOD.L":"Vodafone","REL.L":"RELX","EXPN.L":"Experian","SSE.L":"SSE",
     }
-    try:
-        with ThreadPoolExecutor(max_workers=20) as ex:
-            futs = {ex.submit(_yf_quick, sym): sym for sym in _MOVER_UNIVERSE}
-            mover_data = []
-            for fut in futs:
-                sym = futs[fut]
-                try:
-                    d = fut.result(timeout=10)
-                    if d.get("chg_pct") is not None:
-                        name = _MOVER_NAMES.get(sym, sym.replace(".L",""))
-                        flag = "🇬🇧" if sym.endswith(".L") else "🇺🇸"
-                        mover_data.append({"ticker": sym, "name": name, "flag": flag,
-                                           "chg_pct": d["chg_pct"], "price": d.get("price")})
-                except: pass
-            mover_data.sort(key=lambda x: x["chg_pct"], reverse=True)
-            gainers = [dict(m, move=f"+{m['chg_pct']:.2f}%") for m in mover_data[:5]]
-            losers  = [dict(m, move=f"{m['chg_pct']:.2f}%")  for m in mover_data[-5:][::-1]]
-            movers = gainers + losers
-    except: pass
+    # (movers now computed by _get_movers: S&P 500 + FTSE 100, genuine gainers/losers only)
 
     # Major markets prices + sparklines (parallel)
     markets = []
@@ -2511,6 +2546,8 @@ def _build_market_data() -> dict:
         "major_markets": markets,
         "sectors": sectors,
         "movers": movers,
+        "movers_universe": f"S&P 500 + FTSE 100 ({_movers_cache.get('n', 0)} stocks with data)",
+        "prices_as_of": datetime.now().isoformat(),
         "generated_at": datetime.now().isoformat(),
     }
 

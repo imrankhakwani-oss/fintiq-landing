@@ -637,6 +637,7 @@ footer a{color:var(--muted);text-decoration:none}footer a:hover{color:var(--gold
 
   <!-- MARKET MOVERS -->
   <div class="sec-head"><h2>Top Movers &amp; Losers</h2><div class="sec-rule"></div></div>
+  <div id="moversNote" style="font-size:11px;color:var(--muted2);margin:-4px 0 8px"></div>
   <div class="movers-container" id="moversRow"></div>
 
   <!-- JUST RELEASED -->
@@ -1036,15 +1037,20 @@ function renderMag7(mag7arr){
 }
 
 // ── Market movers ──────────────────────────────────────────────────────
-function renderMovers(movers){
+function renderMovers(movers,md){
   const el=document.getElementById('moversRow');
   if(!el||!movers||!movers.length)return;
-  const gainers=movers.filter(m=>parseFloat(m.chg_pct)>=0).slice(0,5);
-  const losers=movers.filter(m=>parseFloat(m.chg_pct)<0).slice(0,5);
+  const gainers=movers.filter(m=>parseFloat(m.chg_pct)>0).sort((a,b)=>b.chg_pct-a.chg_pct).slice(0,5);
+  const losers=movers.filter(m=>parseFloat(m.chg_pct)<0).sort((a,b)=>a.chg_pct-b.chg_pct).slice(0,5);
+  const note=document.getElementById('moversNote');
+  if(note){
+    const t=md?.prices_as_of?new Date(md.prices_as_of).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
+    note.textContent=`Biggest moves vs previous close across ${md?.movers_universe||'S&P 500 + FTSE 100'}. Yahoo Finance data, delayed ~15 min${t?` · fetched ${t}`:''}.`;
+  }
   function card(m){
     const up=parseFloat(m.chg_pct)>=0;
     const chgStr=m.move||(up?'+':'')+parseFloat(m.chg_pct).toFixed(2)+'%';
-    const priceStr=m.price!=null?fmt(m.price,2):'';
+    const priceStr=m.price!=null?((m.ticker||'').endsWith('.L')?Math.round(m.price)+'p':'$'+fmt(m.price,2)):'';
     const displayTicker=(m.ticker||'').replace('.L','');
     const displayName=(m.name&&m.name!==displayTicker)?`<div class="mover-co">${m.name}</div>`:'';
     return `<div class="mover-card">
@@ -1750,7 +1756,8 @@ function render(d,md){
   const sectors=(d.sectors_data&&Object.values(d.sectors_data).some(v=>v!=null))?d.sectors_data:sectorsFromMarketData(md);
   renderSectors(sectors);
   renderMag7(d.mag7);
-  renderMovers(md?.movers);
+  renderMovers(md?.movers,md);
+  window._lastD=d;
   renderResults(d.recent_results);
   renderEvents(d.event_radar);
   renderMacroCal(d.macro_calendar||d.event_radar);
@@ -1857,6 +1864,18 @@ async function load(){
   showPage('Bulletin is being generated — please refresh in about a minute.');
 }
 load();
+// Refresh live prices (tiles + movers) every 5 min without reloading the whole bulletin
+setInterval(async()=>{
+  if(document.hidden||!window._lastD) return;
+  const md=await fetchJSON(API+'/market-data',20000);
+  if(!md||md.detail) return;
+  try{
+    const d=window._lastD, live=mpFromMarketData(md);
+    const mp=live?{...(d.market_prices||{}),...live}:d.market_prices;
+    const y2=d.yield_2y??md?.macro_indicators?.yield_curve_spread;
+    renderMkt(mp,y2); renderMovers(md.movers,md);
+  }catch(e){}
+},5*60*1000);
 </script>
 
 <script>
