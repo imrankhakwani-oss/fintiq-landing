@@ -2681,6 +2681,19 @@ def _load_bulletin_from_disk() -> dict | None:
 def health():
     return {"status":"ok","service":"fintiq-api","time":datetime.now().isoformat(),"web_search":bool(TAVILY_API_KEY)}
 
+# ── Rate Pivot Desk (free tool: rate-pivot-desk.html) ─────────────────────────
+# Engine/data layer lives in rate_pivot.py. 10-min cache, track record 24h.
+import rate_pivot as _rate_pivot
+
+def _rp_release_events():
+    """Next CPI + NFP dates from the verified FRED calendar used by the bulletin."""
+    return [e for e in _fetch_econ_calendar_v2()
+            if e.get("country") == "US" and e.get("event") in ("CPI Inflation", "Non-Farm Payrolls")]
+
+@app.get("/rate-pivot")
+def get_rate_pivot():
+    return _rate_pivot.get_payload(_FOMC_DATES, _rp_release_events)
+
 # ── Catalyst Atlas (free tool: catalyst-atlas.html) ──────────────────────────
 # Engine lives in catalyst_atlas.py. Results cached 12h per ticker in Upstash,
 # news labels 30 days, so Tavily + Haiku are only paid on a ticker's first look.

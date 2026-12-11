@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Rate Pivot Desk — Fed Rate-Cut & Soft-Landing Signal Engine for Tech ETFs | Fintiq</title>
+<meta name="description" content="Rule-based macro rotation model: US 10-year yield trend, high-yield credit filter, Fed Funds futures cut odds and Nasdaq price structure, with a 1% risk basket sizer for SOXX, ARKK and TQQQ (or LSE UCITS lines). Free research tool.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://www.fintiq.uk/tools/rate-pivot-desk" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://www.fintiq.uk/tools/rate-pivot-desk" />
+<meta property="og:title" content="Rate Pivot Desk — Macro & High-Beta Tech Rotation Engine | Fintiq" />
+<meta property="og:description" content="Four macro and price gates, a recession-trap filter and a volatility-weighted 1% risk basket sizer. Research tool, not advice." />
+<meta property="og:image" content="https://www.fintiq.uk/og-image.png" />
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-SFD342RVKK"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-SFD342RVKK');</script>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0D1B2A;color:#F1F5F9;font-family:'Inter',sans-serif;line-height:1.6}
+a{color:#F59E0B;text-decoration:none}
+:root{--card:linear-gradient(135deg,#0F2337,#162032);--bd:rgba(255,255,255,0.07);--muted:#94A3B8;--dim:#64748B;--gold:#F59E0B;--green:#22c55e;--amber:#F59E0B;--red:#ef4444;--blue:#38BDF8}
+
+/* NAV (matches site) */
+nav{background:#0A1628;border-bottom:2px solid #F59E0B;padding:12px 32px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+.logo{font-size:1.5rem;font-weight:900;color:#F59E0B;display:flex;align-items:center;gap:8px}
+.nav-links{display:flex;gap:16px;align-items:center}
+.nav-links a{color:#94A3B8;font-size:0.88rem}
+.nav-links a:hover,.nav-links a.active{color:#F59E0B}
+.nav-hamburger{display:none;background:none;border:none;cursor:pointer;padding:6px;color:#F1F5F9}
+
+.main{max-width:1180px;margin:0 auto;padding:0 24px 80px}
+
+/* HERO */
+.hero{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding:40px 0 24px;flex-wrap:wrap}
+.hero-txt{max-width:720px}
+.hero-tag{display:inline-block;background:rgba(245,158,11,0.12);color:#F59E0B;border:1px solid rgba(245,158,11,0.3);border-radius:20px;padding:4px 14px;font-size:0.72rem;font-weight:700;margin-bottom:14px;letter-spacing:.8px}
+.hero h1{font-size:2.3rem;font-weight:900;line-height:1.15;margin-bottom:10px}
+.hero h1 span{color:#F59E0B}
+.hero p{color:#94A3B8;font-size:0.93rem}
+.mkt-toggle{display:flex;background:#060F1A;border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:4px;gap:4px;flex-shrink:0}
+.mkt-toggle button{background:none;border:none;color:#94A3B8;font-family:inherit;font-weight:700;font-size:0.8rem;padding:8px 14px;border-radius:9px;cursor:pointer;text-align:left;line-height:1.3}
+.mkt-toggle button small{display:block;font-weight:500;font-size:0.66rem;color:#64748B}
+.mkt-toggle button.active{background:rgba(245,158,11,0.14);color:#F59E0B}
+
+/* STATUS BAR */
+.status{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:0.72rem;color:#64748B;margin-bottom:16px}
+.status .chip{border:1px solid var(--bd);border-radius:20px;padding:3px 10px}
+.status .chip.sample{border-color:rgba(239,68,68,.4);color:#fca5a5;background:rgba(239,68,68,.08);font-weight:700}
+.status .chip.live{border-color:rgba(34,197,94,.35);color:#86efac}
+
+/* CARDS */
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:22px 24px;margin-bottom:20px}
+.card-title{font-size:0.75rem;font-weight:700;color:#F59E0B;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.card-title .sub{color:#64748B;font-weight:600;letter-spacing:.3px;text-transform:none}
+
+/* MODULE A — VERDICT */
+.verdict{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+.v-badge{border-radius:14px;padding:14px 20px;border:1px solid;min-width:280px}
+.v-badge .lbl{font-size:0.65rem;font-weight:800;letter-spacing:1.5px;opacity:.8}
+.v-badge .txt{font-size:1.25rem;font-weight:900;line-height:1.25;margin-top:2px}
+.v-wait{background:rgba(100,116,139,.12);border-color:rgba(148,163,184,.35);color:#CBD5E1}
+.v-trap{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.5);color:#fca5a5}
+.v-t1{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.5);color:#FBBF24}
+.v-t2{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.5);color:#86efac}
+.v-desc{flex:1;min-width:260px;font-size:0.85rem;color:#94A3B8}
+.stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:0;position:relative}
+.step{position:relative;padding:0 10px;text-align:center}
+.step::before{content:'';position:absolute;top:17px;left:-50%;width:100%;height:3px;background:rgba(255,255,255,.08);z-index:0}
+.step:first-child::before{display:none}
+.step.G::before{background:rgba(34,197,94,.5)}
+.dot{width:36px;height:36px;border-radius:50%;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:0.85rem;position:relative;z-index:1;border:2px solid}
+.G .dot{background:rgba(34,197,94,.15);border-color:#22c55e;color:#22c55e}
+.A .dot{background:rgba(245,158,11,.15);border-color:#F59E0B;color:#F59E0B}
+.R .dot{background:rgba(239,68,68,.15);border-color:#ef4444;color:#ef4444}
+.NA .dot{background:rgba(100,116,139,.15);border-color:#64748B;color:#94A3B8}
+.step .s-name{font-size:0.8rem;font-weight:800;color:#F1F5F9}
+.step .s-sub{font-size:0.66rem;color:#64748B;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+.step .s-state{display:inline-block;font-size:0.65rem;font-weight:800;padding:2px 9px;border-radius:10px;margin-bottom:6px}
+.G .s-state{background:rgba(34,197,94,.15);color:#86efac}.A .s-state{background:rgba(245,158,11,.15);color:#FBBF24}
+.R .s-state{background:rgba(239,68,68,.15);color:#fca5a5}.NA .s-state{background:rgba(100,116,139,.2);color:#CBD5E1}
+.step .s-val{font-size:0.72rem;color:#94A3B8;line-height:1.5}
+.step .s-val b{color:#F1F5F9;font-weight:700}
+
+/* MODULE B — CHARTS */
+.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.chart-box{background:#060F1A;border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px}
+.chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.chart-head h3{font-size:0.9rem;font-weight:800}
+.chart-head .px{font-size:0.85rem;font-weight:700}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:0.66rem;color:#94A3B8;margin-bottom:6px}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.legend i.dash{background:none!important;border-top:2px dashed;height:0}
+.lw{height:260px;width:100%}
+.lw.big{height:380px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:6px 14px;font-size:0.8rem;font-weight:700;color:#94A3B8;cursor:pointer;font-family:inherit}
+.tab.active{background:rgba(245,158,11,0.12);border-color:#F59E0B;color:#F59E0B}
+.tab small{font-weight:500;color:#64748B;margin-left:4px}
+.lvl-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:10px}
+.lvl{background:#060F1A;border-radius:8px;padding:9px;text-align:center}
+.lvl .v{font-size:0.92rem;font-weight:800}
+.lvl .l{font-size:0.6rem;color:#64748B;text-transform:uppercase;letter-spacing:.4px}
+
+/* MODULE C — SIZER */
+.sizer-in{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:14px;margin-bottom:16px}
+.fld label{display:block;font-size:0.68rem;color:#64748B;text-transform:uppercase;letter-spacing:.5px;font-weight:700;margin-bottom:5px}
+.fld input,.fld select{width:100%;background:#060F1A;border:1px solid rgba(245,158,11,.25);border-radius:9px;color:#F1F5F9;padding:10px 12px;font-family:inherit;font-size:0.95rem;font-weight:600;outline:none}
+.seg{display:flex;background:#060F1A;border:1px solid rgba(245,158,11,.25);border-radius:9px;padding:3px;gap:3px}
+.seg button{flex:1;background:none;border:none;color:#94A3B8;font-family:inherit;font-weight:700;font-size:0.78rem;padding:8px 6px;border-radius:7px;cursor:pointer}
+.seg button.active{background:rgba(245,158,11,0.14);color:#F59E0B}
+.tbl-wrap{overflow-x:auto}
+table.alloc{width:100%;border-collapse:collapse;min-width:760px}
+.alloc th{background:#060F1A;color:#94A3B8;padding:9px 12px;text-align:right;font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid rgba(255,255,255,0.06);white-space:nowrap}
+.alloc th:first-child,.alloc td:first-child{text-align:left}
+.alloc td{padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:0.85rem;text-align:right;white-space:nowrap}
+.alloc tr.tot td{font-weight:800;border-top:1px solid rgba(245,158,11,.3);color:#F59E0B}
+.alloc td.stop{color:#fca5a5}.alloc td.tgt{color:#86efac}
+.alloc .tk{font-weight:800}.alloc .nm{display:block;font-size:0.66rem;color:#64748B;font-weight:500}
+.note{font-size:0.74rem;color:#64748B;margin-top:10px;line-height:1.6}
+.warn{background:rgba(245,158,11,.07);border:1px solid rgba(245,158,11,.25);border-radius:10px;padding:10px 14px;font-size:0.78rem;color:#FBBF24;margin-top:12px}
+
+/* MODULE D — CLOCK */
+.clock-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;align-items:stretch}
+.clock{background:#060F1A;border-radius:12px;padding:16px 18px}
+.clock .big{font-size:2rem;font-weight:900;font-variant-numeric:tabular-nums;color:#F1F5F9;letter-spacing:1px}
+.clock .st{font-size:0.7rem;font-weight:800;letter-spacing:1.2px;color:#F59E0B;text-transform:uppercase}
+.clock .sm{font-size:0.78rem;color:#94A3B8;margin-top:6px}
+.clock.open .big{color:#22c55e}.clock.open .st{color:#22c55e}
+.alert{border-radius:10px;padding:12px 14px;font-size:0.8rem;margin-bottom:10px;border:1px solid}
+.alert.red{background:rgba(239,68,68,.1);border-color:rgba(239,68,68,.4);color:#fca5a5}
+.alert.amb{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.3);color:#FBBF24}
+.alert.ok{background:rgba(148,163,184,.06);border-color:rgba(148,163,184,.2);color:#94A3B8}
+
+/* EXPANDERS */
+.expander{background:rgba(245,158,11,0.04);border:1px solid rgba(245,158,11,0.14);border-radius:10px;margin-top:16px;overflow:hidden}
+.expander summary{cursor:pointer;padding:13px 18px;font-size:0.85rem;font-weight:700;color:#F59E0B;list-style:none;display:flex;align-items:center;gap:8px;user-select:none}
+.expander summary::-webkit-details-marker{display:none}
+.expander summary::before{content:'▶';font-size:0.6rem;transition:transform .2s;opacity:.7}
+.expander[open] summary::before{transform:rotate(90deg)}
+.exp-body{padding:4px 20px 18px;font-size:0.83rem;line-height:1.75;color:#94A3B8}
+.exp-body h4{color:#F1F5F9;font-size:0.85rem;margin:14px 0 4px}
+.exp-body strong{color:#F1F5F9}
+.exp-body ul{padding-left:18px}
+
+/* TRACK RECORD */
+.tr-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.tr-col{background:#060F1A;border-radius:12px;padding:14px}
+.tr-col h4{font-size:0.78rem;font-weight:800;margin-bottom:8px}
+.tr-row{display:flex;justify-content:space-between;font-size:0.78rem;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)}
+.tr-row span:first-child{color:#64748B}
+.tr-row span:last-child{font-weight:700}
+.pos{color:#22c55e}.neg{color:#ef4444}
+
+.src{font-size:0.68rem;color:#475569;margin-top:10px}
+.disclaimer{background:rgba(239,68,68,0.05);border:1px solid rgba(239,68,68,0.15);border-radius:10px;padding:14px 18px;font-size:0.76rem;color:#64748B;line-height:1.65}
+.disclaimer strong{color:#94A3B8}
+
+footer{background:#0A1628;border-top:1px solid rgba(245,158,11,0.2);padding:32px;text-align:center}
+.f-logo{display:flex;align-items:center;justify-content:center;gap:8px;font-size:1.3rem;font-weight:900;color:#F59E0B;margin-bottom:6px}
+.f-sub{color:#64748B;font-size:0.82rem;margin-bottom:16px}
+.f-links{display:flex;gap:20px;justify-content:center;flex-wrap:wrap;margin-bottom:12px}
+.f-links a{color:#94A3B8;font-size:0.82rem}
+.f-copy{color:#475569;font-size:0.72rem;max-width:760px;margin:0 auto}
+
+.mobile-bottom-nav{display:none;position:fixed;bottom:0;left:0;right:0;z-index:300;background:#08121f;border-top:1px solid rgba(245,158,11,0.25);padding:8px 0 max(8px,env(safe-area-inset-bottom))}
+.mobile-bottom-nav ul{display:flex;list-style:none;justify-content:space-around;align-items:center;margin:0;padding:0}
+.mobile-bottom-nav li a{display:flex;flex-direction:column;align-items:center;gap:3px;color:#64748B;font-size:0.65rem;font-weight:600;padding:4px 10px;border-radius:8px;text-transform:uppercase}
+.mobile-bottom-nav li a.active{color:#F59E0B}
+
+@media(max-width:900px){
+  .chart-row,.clock-grid{grid-template-columns:1fr}
+  .tr-grid{grid-template-columns:1fr}
+  .sizer-in{grid-template-columns:1fr 1fr}
+  .sizer-in .fld:last-child{grid-column:1/-1}
+  .lvl-grid{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:640px){
+  .hero h1{font-size:1.75rem}
+  nav{padding:10px 16px}
+  .nav-links{display:none;position:absolute;top:56px;left:0;right:0;background:#08121f;border-bottom:1px solid rgba(245,158,11,0.2);flex-direction:column;gap:0}
+  .nav-links.mobile-open{display:flex}
+  .nav-links a{padding:12px 24px;border-bottom:1px solid rgba(255,255,255,0.05)}
+  .nav-hamburger{display:block}
+  .mobile-bottom-nav{display:block}
+  body{padding-bottom:68px}
+  .main{padding:0 14px 60px}
+  .card{padding:18px 14px}
+  .stepper{grid-template-columns:1fr 1fr;row-gap:18px}
+  .step::before{display:none}
+  .v-badge{min-width:0;width:100%}
+  .lw{height:220px}.lw.big{height:300px}
+  .lvl-grid{grid-template-columns:repeat(2,1fr)}
+  .sizer-in{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="https://fintiq.uk" class="logo">
+    <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+      <line x1="5" y1="17" x2="5" y2="21" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/>
+      <rect x="3" y="21" width="4" height="4" rx="0.8" fill="#22c55e"/>
+      <line x1="14" y1="9" x2="14" y2="13" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/>
+      <rect x="12" y="13" width="4" height="6" rx="0.8" fill="#22c55e"/>
+      <line x1="23" y1="3" x2="23" y2="7" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/>
+      <rect x="21" y="7" width="4" height="9" rx="0.8" fill="#22c55e"/>
+      <polyline points="5,20 14,14 23,8" stroke="#22c55e" stroke-width="1.5" fill="none" opacity="0.5"/>
+    </svg>
+    Fintiq
+  </a>
+  <button class="nav-hamburger" id="navHamburger" aria-label="Open menu">
+    <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect y="4" width="22" height="2" rx="1" fill="currentColor"/><rect y="10" width="22" height="2" rx="1" fill="currentColor"/><rect y="16" width="22" height="2" rx="1" fill="currentColor"/></svg>
+  </button>
+  <div class="nav-links" id="navLinks">
+    <a href="https://fintiq.uk">Home</a>
+    <a href="/bulletin.html">Market Bulletin</a>
+    <a href="/deep-dive.html">Stock Deep Dive</a>
+    <a href="/tools.html" class="active">Tools</a>
+    <a href="/learn.html">Learn</a>
+  </div>
+</nav>
+<script>document.getElementById('navHamburger').addEventListener('click',function(){document.getElementById('navLinks').classList.toggle('mobile-open');});</script>
+
+<div class="main">
+
+  <!-- 1. HEADER -->
+  <div class="hero">
+    <div class="hero-txt">
+      <div class="hero-tag">03 · ACT · MACRO ROTATION ENGINE</div>
+      <h1>Rate <span>Pivot</span> Desk</h1>
+      <p>Systematic Fed rate-cut &amp; soft-landing signal engine for high-beta tech ETFs. Filters Treasury yield drops through high-yield credit spreads to avoid recession traps, then sizes a volatility-weighted 50/30/20 basket.</p>
+    </div>
+    <div class="mkt-toggle" role="tablist" aria-label="Market">
+      <button id="mktUS" class="active" onclick="setMarket('us')">🇺🇸 US ETFs<small>SOXX · ARKK · TQQQ</small></button>
+      <button id="mktUK" onclick="setMarket('uk')">🇬🇧 UK LSE UCITS<small>SMGB · ARCK · LQQ3 (GBP)</small></button>
+    </div>
+  </div>
+
+  <div class="status" id="statusBar">
+    <span class="chip sample" id="dataChip">SAMPLE DATA — loading live data…</span>
+    <span class="chip" id="asOfChip">—</span>
+    <span class="chip">Daily bars · Yahoo Finance (delayed ~15 min) · today's unfinished bar excluded</span>
+  </div>
+
+  <!-- MODULE A -->
+  <div class="card">
+    <div class="card-title">A · Model State &amp; 4-Gate Check <span class="sub">Signals use US macro data in both market modes</span></div>
+    <div class="verdict">
+      <div class="v-badge v-wait" id="vBadge"><div class="lbl">MODEL STATE</div><div class="txt" id="vText">—</div></div>
+      <div class="v-desc" id="vDesc">—</div>
+    </div>
+    <div class="stepper" id="stepper"></div>
+  </div>
+
+  <!-- MODULE B -->
+  <div class="card">
+    <div class="card-title">B · Macro &amp; Credit <span class="sub">Daily · last ~14 months</span></div>
+    <div class="chart-row">
+      <div class="chart-box">
+        <div class="chart-head"><h3>US10Y · 10-Year Treasury Yield</h3><span class="px" id="tnxPx">—</span></div>
+        <div class="legend"><span><i style="background:#F1F5F9"></i>Yield %</span><span><i style="background:#22D3EE"></i>50-SMA</span><span><i style="background:#94A3B8"></i>200-SMA</span></div>
+        <div class="lw" id="chTnx"></div>
+      </div>
+      <div class="chart-box">
+        <div class="chart-head"><h3>HYG · High-Yield Corporate Bonds</h3><span class="px" id="hygPx">—</span></div>
+        <div class="legend"><span><i style="background:#22c55e"></i>20-EMA</span><span><i style="background:#FB923C"></i>50-SMA</span><span><i class="dash" style="border-color:#ef4444"></i>−1.5% 5-day breakdown level</span></div>
+        <div class="lw" id="chHyg"></div>
+      </div>
+    </div>
+
+    <div class="card-title" style="margin-top:22px">Execution Basket <span class="sub" id="basketSub">Daily candles · last ~14 months</span></div>
+    <div class="tabs" id="basketTabs"></div>
+    <div class="chart-box" style="margin-top:10px">
+      <div class="chart-head"><h3 id="bName">—</h3><span class="px" id="bPx">—</span></div>
+      <div class="legend"><span><i style="background:#FACC15"></i>10-EMA</span><span><i style="background:#3B82F6"></i>20-EMA</span><span><i style="background:#A855F7"></i>50-SMA</span><span><i class="dash" style="border-color:#ef4444"></i>Swing-low stop (10-day low)</span><span><i class="dash" style="border-color:#22c55e"></i>Target 1</span></div>
+      <div class="lw big" id="chBasket"></div>
+      <div class="lvl-grid" id="bLevels"></div>
+    </div>
+  </div>
+
+  <!-- MODULE C -->
+  <div class="card">
+    <div class="card-title">C · 1% Risk &amp; Two-Tranche Position Calculator <span class="sub">Illustrative sizing from your inputs — not a recommendation</span></div>
+    <div class="sizer-in">
+      <div class="fld"><label for="acct">Account size (<span id="curSym">$</span>)</label><input id="acct" type="number" min="0" step="100" value="10000"></div>
+      <div class="fld"><label for="risk">Max risk % of account</label><input id="risk" type="number" min="0.1" max="5" step="0.1" value="1.0"></div>
+      <div class="fld"><label>Tranche</label>
+        <div class="seg"><button id="tr1" class="active" onclick="setTranche(1)">Tranche 1 · 50% Pilot</button><button id="tr2" onclick="setTranche(2)">Tranche 2 · 100% Full</button></div>
+      </div>
+    </div>
+    <div class="tbl-wrap"><table class="alloc" id="allocTbl"></table></div>
+    <div id="sizerWarn"></div>
+    <p class="note">How it works: the full 50/30/20 basket is sized so that if every leg hit its swing-low stop together, the loss would be your max risk % (stop distances under 2% are treated as 2%). Tranche 1 then deploys half of the SOXX and ARKK legs and none of the leveraged leg (≈ half the risk); Tranche 2 deploys the full basket. Stops can gap — a fall through the stop at the open can lose more than planned.</p>
+  </div>
+
+  <!-- MODULE D -->
+  <div class="card">
+    <div class="card-title">D · UK Execution Clock <span class="sub" id="clockTz">Times shown in UK time</span></div>
+    <div class="clock-grid">
+      <div class="clock" id="clockBox">
+        <div class="st" id="clockState">—</div>
+        <div class="big" id="clockBig">--:--:--</div>
+        <div class="sm" id="clockSm">—</div>
+      </div>
+      <div id="alerts"></div>
+    </div>
+
+    <details class="expander">
+      <summary>Strategy Rules &amp; Investment Committee Stress-Test</summary>
+      <div class="exp-body">
+        <h4>The idea in one paragraph</h4>
+        <p>When the market starts to expect Fed rate cuts, long-duration growth assets (semiconductors, unprofitable innovation, the Nasdaq) have historically been among the most rate-sensitive. But yields also fall when investors flee to safety ahead of a recession — and in that case high-beta tech usually falls too. The model only treats a yield drop as a <strong>soft-landing pivot</strong> if high-yield credit (HYG) is holding up. Falling yields <em>plus</em> breaking credit is the <strong>recession trap</strong>, and the model stands aside.</p>
+
+        <h4>The four gates</h4>
+        <ul>
+          <li><strong>Gate 1 · Yield signal:</strong> US10Y closes below its 50-day average, and the last day's fall is under 0.15 points (a crash-style drop is a panic signal, not a pivot). Amber: within 0.05 of the average and falling.</li>
+          <li><strong>Gate 2 · Soft-landing filter:</strong> HYG has not fallen 1.5% or more in 5 days and is above its 50-day average, and is either above its 20-day EMA or roughly flat on the week (5-day change ≥ −0.3%).</li>
+          <li><strong>Gate 3 · Policy shift:</strong> the futures-implied chance of a cut at the next FOMC meeting is 50% or more and not lower than a week ago. Amber: below 50% but rising.</li>
+          <li><strong>Gate 4 · Price breakout:</strong> QQQ's lowest low of the last 5 days is above its lowest low of the 10 days before (a higher low), it closes above its 20-day EMA, and volume is at least 1.2× its 20-day average. Amber: higher low only.</li>
+        </ul>
+
+        <h4>Model states</h4>
+        <ul>
+          <li><strong>Pilot condition (Tranche 1):</strong> Gates 1 and 2 green and Gate 4 at least amber.</li>
+          <li><strong>Full condition (Tranche 2):</strong> all four gates green.</li>
+          <li><strong>Recession-trap pattern:</strong> Gate 1 green while Gate 2 is red — this overrides everything else.</li>
+          <li><strong>No setup:</strong> anything else.</li>
+        </ul>
+
+        <h4>Exit rules in the strategy</h4>
+        <ul>
+          <li><strong>Hard stop:</strong> each leg's 10-day swing low, set at entry.</li>
+          <li><strong>Target 1:</strong> +10% on SOXX and ARKK, +20% on the 3× leg. At Target 1 the rules exit <strong>100% of the 3× leveraged leg</strong> and trail the SOXX and ARKK legs on a daily close below their 20-day EMA.</li>
+          <li><strong>Time stop:</strong> if the 3× leg moves sideways for 7–10 trading days without reaching Target 1, the rules close it — daily-reset leveraged products lose value in choppy markets (volatility decay).</li>
+          <li><strong>Timing:</strong> the rules act on <em>closing</em> data, in the last 30 minutes of the US session, and avoid the first 30 minutes after CPI or payrolls data.</li>
+        </ul>
+
+        <h4>Investment Committee stress-test — the case against</h4>
+        <ul>
+          <li><strong>Cuts are not always bullish.</strong> The Fed cut aggressively in 2001 and 2007–08 while the Nasdaq kept falling; the credit filter is designed for this but reacts with a lag.</li>
+          <li><strong>One bet, three tickers.</strong> SOXX, ARKK and TQQQ are all heavily exposed to US growth tech and tend to move together — the basket is concentrated, not diversified.</li>
+          <li><strong>3× products are path-dependent.</strong> Over more than one day they do not deliver 3× the index return; in volatile sideways markets they can lose money even if the index ends flat.</li>
+          <li><strong>Odds move fast.</strong> Futures-implied cut odds can swing 30+ points on a single data release.</li>
+          <li><strong>Stops are not guarantees.</strong> Gaps at the open can fill a stop well below its level.</li>
+          <li><strong>History is limited.</strong> The track record below covers one rate cycle-and-a-half and excludes Gate 3; it is evidence about the rules, not a forecast.</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+
+  <!-- TRACK RECORD -->
+  <div class="card">
+    <div class="card-title">Historical Track Record of the Rules <span class="sub" id="trRange">—</span></div>
+    <div id="trBody"><p class="note">Loading…</p></div>
+  </div>
+
+  <div class="disclaimer">
+    <strong>Important:</strong> Rate Pivot Desk is a rule-based research and education tool. It shows the state of a published model using delayed market data; it is not financial advice or a personal recommendation, and it does not know your circumstances. Leveraged ETPs such as TQQQ and LQQ3 are complex products intended for short holding periods and can lose value rapidly. Past patterns do not guarantee future results. For research purposes only. Always conduct your own research and consider speaking to a qualified financial adviser before investing.
+  </div>
+</div>
+
+<div class="mobile-bottom-nav">
+  <ul>
+    <li><a href="https://fintiq.uk"><span>🏠</span>Home</a></li>
+    <li><a href="/bulletin.html"><span>📰</span>Bulletin</a></li>
+    <li><a href="/deep-dive.html"><span>🔬</span>Deep Dive</a></li>
+    <li><a href="/tools.html" class="active"><span>🛠️</span>Tools</a></li>
+    <li><a href="/learn.html"><span>📚</span>Learn</a></li>
+  </ul>
+</div>
+
+<footer>
+  <div class="f-logo">
+    <svg width="22" height="22" viewBox="0 0 28 28" fill="none"><line x1="5" y1="17" x2="5" y2="21" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/><rect x="3" y="21" width="4" height="4" rx="0.8" fill="#22c55e"/><line x1="14" y1="9" x2="14" y2="13" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/><rect x="12" y="13" width="4" height="6" rx="0.8" fill="#22c55e"/><line x1="23" y1="3" x2="23" y2="7" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/><rect x="21" y="7" width="4" height="9" rx="0.8" fill="#22c55e"/><polyline points="5,20 14,14 23,8" stroke="#22c55e" stroke-width="1.5" fill="none" opacity="0.5"/></svg>
+    Fintiq
+  </div>
+  <p class="f-sub">Institutional-grade analytics for everyone.</p>
+  <div class="f-links">
+    <a href="/tools.html">Tools</a><a href="/learn.html">Learn</a><a href="/bulletin.html">Market Bulletin</a><a href="/deep-dive.html">Stock Deep Dive</a>
+  </div>
+  <p class="f-copy">© 2026 Fintiq. For research purposes only. Not financial advice or a personal recommendation. Always conduct your own research and consider speaking to a qualified financial adviser before investing.</p>
+</footer>
+
+<script>
+/* ════════════════════════════════════════════════════════════════════
+   macroRotationEngine — JS port of lib/macroRotationEngine.ts
+   Changes vs the spec (agreed 11 Dec 2026):
+   • calculateBasketSizing: Tranche 1 = half of the full basket's SOXX/ARKK
+     legs, no leveraged leg → about half the risk (spec version risked the
+     full 1% on the pilot).
+   • evaluateMacroThesis: returns a verdict CODE + model-state wording, gate
+     metrics, and supports cond3 'NA' when Fed odds are unavailable.
+   ════════════════════════════════════════════════════════════════════ */
+function calculateSMA(values, period){
+  const sma=[];
+  for(let i=0;i<values.length;i++){
+    if(i<period-1){sma.push(NaN);continue;}
+    let sum=0;for(let j=i-period+1;j<=i;j++)sum+=values[j];
+    sma.push(Number((sum/period).toFixed(4)));
+  }
+  return sma;
+}
+function calculateEMA(values, period){
+  const ema=[];const k=2/(period+1);let prev=values[0];
+  for(let i=0;i<values.length;i++){
+    if(i===0){ema.push(Number(prev.toFixed(4)));}
+    else{const cur=values[i]*k+prev*(1-k);ema.push(Number(cur.toFixed(4)));prev=cur;}
+  }
+  return ema;
+}
+function findRecentSwingLow(candles, lookback=10){
+  return Math.min(...candles.slice(-lookback).map(c=>c.low));
+}
+function calculateRelativeVolume(candles, period=20){
+  if(candles.length<period+1)return 1;
+  const cur=candles[candles.length-1].volume;
+  const past=candles.slice(-(period+1),-1).map(c=>c.volume);
+  const avg=past.reduce((a,b)=>a+b,0)/period;
+  return avg>0?Number((cur/avg).toFixed(2)):1;
+}
+function hasHigherLow(candles){
+  if(candles.length<15)return false;
+  const recentLow=Math.min(...candles.slice(-5).map(c=>c.low));
+  const priorLow=Math.min(...candles.slice(-15,-5).map(c=>c.low));
+  return recentLow>priorLow;
+}
+const last=a=>a[a.length-1];
+
+function evaluateMacroThesis({us10yCloses,hygCloses,qqqCandles,fedCutProb,fedCutProbPrevWeek}){
+  // Gate 1
+  const us10ySma50=calculateSMA(us10yCloses,50);
+  const currYield=last(us10yCloses), prevYield=us10yCloses[us10yCloses.length-2];
+  const currSma50=last(us10ySma50), singleDayDrop=prevYield-currYield;
+  const cond1= currYield<currSma50 && singleDayDrop<0.15 ? 'GREEN'
+             : currYield<=currSma50+0.05 && currYield<prevYield ? 'AMBER' : 'RED';
+  // Gate 2
+  const hygEma20=calculateEMA(hygCloses,20), hygSma50=calculateSMA(hygCloses,50);
+  const currHyg=last(hygCloses), hyg5dAgo=hygCloses[hygCloses.length-6]||currHyg;
+  const hyg5dChangePct=((currHyg-hyg5dAgo)/hyg5dAgo)*100;
+  const cond2= hyg5dChangePct<=-1.5 || !(currHyg>=last(hygSma50)) ? 'RED'
+             : currHyg>=last(hygEma20) || hyg5dChangePct>=-0.3 ? 'GREEN' : 'RED';
+  // Gate 3
+  let cond3='NA';
+  if(fedCutProb!=null && fedCutProbPrevWeek!=null){
+    cond3= fedCutProb>=50 && fedCutProb>=fedCutProbPrevWeek ? 'GREEN'
+         : fedCutProb>fedCutProbPrevWeek ? 'AMBER' : 'RED';
+  }
+  // Gate 4
+  const qqqCloses=qqqCandles.map(c=>c.close), qqqEma20=calculateEMA(qqqCloses,20);
+  const currQqq=last(qqqCloses), rvol=calculateRelativeVolume(qqqCandles,20), higherLow=hasHigherLow(qqqCandles);
+  const cond4= higherLow && currQqq>last(qqqEma20) && rvol>=1.2 ? 'GREEN' : higherLow ? 'AMBER' : 'RED';
+  // Verdict (same logic as spec; model-state wording)
+  let code='WAIT';
+  if(cond1==='GREEN' && cond2==='RED') code='TRAP';
+  else if(cond1==='GREEN'&&cond2==='GREEN'&&cond3==='GREEN'&&cond4==='GREEN') code='T2';
+  else if(cond1==='GREEN'&&cond2==='GREEN'&&(cond4==='AMBER'||cond4==='GREEN')) code='T1';
+  return {cond1,cond2,cond3,cond4,code,rvol,higherLow,
+    m:{currYield,prevYield,currSma50,singleDayDrop,currHyg,hygEma20:last(hygEma20),hygSma50:last(hygSma50),hyg5dChangePct,
+       currQqq,qqqEma20:last(qqqEma20),
+       recentLow:Math.min(...qqqCandles.slice(-5).map(c=>c.low)),priorLow:Math.min(...qqqCandles.slice(-15,-5).map(c=>c.low))}};
+}
+
+// legs: [{ticker,name,role,weight,targetMult,price,swingLow}]
+function calculateBasketSizing({accountSize,maxRiskPct,tranche,legs}){
+  const maxRisk=accountSize*(maxRiskPct/100);
+  const valid=legs.map(l=>({...l,ok:l.price>0&&l.swingLow>0&&l.price>l.swingLow}));
+  const wRisk=valid.reduce((s,l)=>l.ok?s+l.weight*Math.max((l.price-l.swingLow)/l.price,0.02):s,0);
+  const fullDeployable=Math.min(accountSize, maxRisk/(wRisk||0.05));
+  return valid.map(l=>{
+    const trW=!l.ok?0:(tranche===1?(l.role==='leveraged'?0:l.weight*0.5):l.weight);
+    const alloc=fullDeployable*trW;
+    const shares=trW===0?0:Math.floor(alloc/l.price);
+    const capital=shares*l.price;
+    const riskPerShare=Math.max(l.price-l.swingLow,0);
+    return {ticker:l.ticker,name:l.name,role:l.role,ok:l.ok,basketWeight:l.weight*100,trancheWeight:trW*100,
+      entryPrice:l.price,stopPrice:l.swingLow,target1Price:l.price*l.targetMult,targetMult:l.targetMult,
+      allocatedCapital:capital,shares,dollarRisk:shares*riskPerShare,stopDistPct:l.price>0?(l.price-l.swingLow)/l.price*100:NaN};
+  });
+}
+
+/* ════════════════════════ SAMPLE DATA (instant load) ════════════════════════ */
+function _rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+function _bdays(n){const out=[];const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-1);
+  while(out.length<n){const w=d.getUTCDay();if(w!==0&&w!==6)out.unshift(d.toISOString().slice(0,10));d.setUTCDate(d.getUTCDate()-1);}return out;}
+function _mock(seed,start,vol,drift,volBase){
+  const r=_rng(seed),days=_bdays(300);let p=start;
+  return days.map(t=>{const o=p;const c=Math.max(o*(1+drift+(r()-0.5)*2*vol),0.01);
+    const h=Math.max(o,c)*(1+r()*vol*0.6),l=Math.min(o,c)*(1-r()*vol*0.6);p=c;
+    return {time:t,open:+o.toFixed(4),high:+h.toFixed(4),low:+l.toFixed(4),close:+c.toFixed(4),volume:Math.round(volBase*(0.7+r()*0.8))};});
+}
+const SAMPLE={
+  sample:true,
+  macro:{us10y:{ticker:'^TNX',candles:_mock(11,4.45,0.012,-0.0004,0)},hyg:{ticker:'HYG',candles:_mock(12,79,0.003,0.0001,3e7)},qqq:{ticker:'QQQ',candles:_mock(13,480,0.011,0.0006,4e7)}},
+  baskets:{
+    us:[{ticker:'SOXX',name:'iShares Semiconductor ETF',role:'semis',weight:.5,target_mult:1.1,currency:'USD',candles:_mock(21,210,0.02,0.0008,5e6)},
+        {ticker:'ARKK',name:'ARK Innovation ETF',role:'innovation',weight:.3,target_mult:1.1,currency:'USD',candles:_mock(22,60,0.025,0.0006,1.2e7)},
+        {ticker:'TQQQ',name:'ProShares UltraPro QQQ (3x Nasdaq-100)',role:'leveraged',weight:.2,target_mult:1.2,currency:'USD',candles:_mock(23,70,0.033,0.0015,6e7)}],
+    uk:[{ticker:'SMGB.L',name:'VanEck Semiconductor UCITS ETF',role:'semis',weight:.5,target_mult:1.1,currency:'GBP',candles:_mock(31,38,0.02,0.0008,2e5)},
+        {ticker:'ARCK.L',name:'ARK Innovation UCITS ETF',role:'innovation',weight:.3,target_mult:1.1,currency:'GBP',candles:_mock(32,9,0.025,0.0006,1e5)},
+        {ticker:'LQQ3.L',name:'WisdomTree Nasdaq-100 3x Daily Leveraged',role:'leveraged',weight:.2,target_mult:1.2,currency:'GBP',candles:_mock(33,320,0.033,0.0015,3e4)}]},
+  fed:{available:true,prob_cut:58,prob_cut_prev_week:52,next_meeting:'—',contract:'sample'},
+  releases:[],track_record:null
+};
+
+/* ════════════════════════ STATE + LOAD ════════════════════════ */
+const API='https://api.fintiq.uk';
+const LS_KEY='fintiq_rate_pivot_v1';
+let D=SAMPLE, market='us', tranche=1, activeLeg=0;
+const charts={};
+
+function fmtP(v,cur,dp){if(v==null||isNaN(v))return '—';const s=cur==='GBP'?'£':'$';
+  const d=dp!=null?dp:(v<10?3:2);return s+Number(v).toLocaleString('en-GB',{minimumFractionDigits:d,maximumFractionDigits:d});}
+function fmtM(v,cur){if(v==null||isNaN(v))return '—';const s=cur==='GBP'?'£':'$';return s+Math.round(v).toLocaleString('en-GB');}
+function pct(v,dp=1){if(v==null||isNaN(v))return '—';return (v>=0?'+':'')+v.toFixed(dp)+'%';}
+
+async function load(){
+  try{const c=JSON.parse(localStorage.getItem(LS_KEY)||'null');if(c&&c.macro){D=c;D._cached=true;}}catch(e){}
+  renderAll();
+  try{
+    const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),45000);
+    const r=await fetch(API+'/rate-pivot',{signal:ctl.signal});clearTimeout(to);
+    const j=await r.json();
+    if(j&&j.macro&&j.macro.us10y&&j.macro.us10y.candles.length>60){
+      D=j;try{localStorage.setItem(LS_KEY,JSON.stringify(j));}catch(e){}
+      renderAll();
+    }else throw new Error(j&&j.error||'bad payload');
+  }catch(e){
+    const chip=document.getElementById('dataChip');
+    if(D.sample){chip.textContent='LIVE DATA UNAVAILABLE — SAMPLE DATA SHOWN (do not use)';}
+    else{chip.className='chip';chip.textContent='Showing last saved live data — refresh failed';}
+  }
+}
+setInterval(()=>{if(!document.hidden)load();},10*60*1000);
+
+function setMarket(m){market=m;activeLeg=0;
+  document.getElementById('mktUS').classList.toggle('active',m==='us');
+  document.getElementById('mktUK').classList.toggle('active',m==='uk');
+  document.getElementById('curSym').textContent=m==='uk'?'£':'$';
+  renderBasket();renderSizer();}
+function setTranche(t){tranche=t;
+  document.getElementById('tr1').classList.toggle('active',t===1);
+  document.getElementById('tr2').classList.toggle('active',t===2);renderSizer();}
+document.getElementById('acct').addEventListener('input',renderSizer);
+document.getElementById('risk').addEventListener('input',renderSizer);
+
+function renderAll(){renderStatus();renderVerdict();renderMacroCharts();renderBasket();renderSizer();renderTrack();tickClock();}
+
+function renderStatus(){
+  const chip=document.getElementById('dataChip');
+  if(D.sample){chip.className='chip sample';chip.textContent='SAMPLE DATA — loading live data…';}
+  else{chip.className='chip live';chip.textContent=D._cached?'Live data (saved copy) — updating…':'● Live data';}
+  const lt=last(D.macro.qqq.candles).time;
+  document.getElementById('asOfChip').textContent='Last completed close: '+lt+(D.cache_age_min!=null?` · server data ${D.cache_age_min} min old`:'');
+}
+
+/* ── Module A ── */
+let EV=null;
+function renderVerdict(){
+  const f=D.fed||{};
+  EV=evaluateMacroThesis({us10yCloses:D.macro.us10y.candles.map(c=>c.close),hygCloses:D.macro.hyg.candles.map(c=>c.close),
+    qqqCandles:D.macro.qqq.candles,fedCutProb:f.available?f.prob_cut:null,fedCutProbPrevWeek:f.available?f.prob_cut_prev_week:null});
+  const V={
+    WAIT:['v-wait','NO SETUP · MODEL STANDS ASIDE','The yield and credit gates are not both green, so the model\'s entry conditions are not met. In the strategy rules no basket is held in this state.'],
+    TRAP:['v-trap','RECESSION-TRAP PATTERN','Yields are falling but high-yield credit is breaking down. In this model that combination is treated as flight-to-safety, not a soft-landing pivot — the rules stand aside regardless of the other gates.'],
+    T1:['v-t1','PILOT CONDITION MET · TRANCHE 1 (50%)','Yield and credit gates are green and Nasdaq price structure is forming. In the strategy rules this is the condition for the 50% pilot tranche (no leveraged leg).'],
+    T2:['v-t2','FULL CONDITION MET · TRANCHE 2 (4/4 GATES)','All four gates are green — yields falling in an orderly way, credit stable, cut odds ≥ 50% and rising, Nasdaq breaking out on volume. In the strategy rules this is the condition for the full basket.']
+  }[EV.code];
+  const b=document.getElementById('vBadge');b.className='v-badge '+V[0];
+  document.getElementById('vText').textContent=V[1];
+  document.getElementById('vDesc').textContent=V[2]+(D.sample?' (Sample data — not today\'s market.)':'');
+  const m=EV.m, st={GREEN:'G',AMBER:'A',RED:'R',NA:'NA'};
+  const lab={GREEN:'GREEN',AMBER:'AMBER',RED:'RED',NA:'N/A'};
+  const steps=[
+    [EV.cond1,'US10Y < 50-SMA','Yield signal',`Yield <b>${m.currYield.toFixed(3)}%</b> vs 50-SMA <b>${isNaN(m.currSma50)?'—':m.currSma50.toFixed(3)+'%'}</b><br>1-day change <b>${((m.currYield-m.prevYield)*100).toFixed(1)} bp</b>`],
+    [EV.cond2,'HYG Credit Stable','Soft-landing filter',`HYG <b>${m.currHyg.toFixed(2)}</b> · 20-EMA ${m.hygEma20.toFixed(2)} · 50-SMA ${isNaN(m.hygSma50)?'—':m.hygSma50.toFixed(2)}<br>5-day <b>${pct(m.hyg5dChangePct,2)}</b>`],
+    [EV.cond3,'Fed Cut Odds ≥ 50%','Policy shift',f.available?`Next FOMC <b>${fmtDate(f.next_meeting)}</b><br>Cut odds <b>${f.prob_cut}%</b> (week ago ${f.prob_cut_prev_week}%)`:`Futures odds unavailable${f.error?' — '+f.error:''}`],
+    [EV.cond4,'QQQ Higher Low + >1.2× RVOL','Price breakout',`Higher low <b>${EV.higherLow?'yes':'no'}</b> (${m.recentLow.toFixed(2)} vs ${m.priorLow.toFixed(2)})<br>Close vs 20-EMA <b>${m.currQqq>m.qqqEma20?'above':'below'}</b> · RVOL <b>${EV.rvol}×</b>`]
+  ];
+  document.getElementById('stepper').innerHTML=steps.map((s,i)=>`<div class="step ${st[s[0]]}">
+    <div class="dot">${s[0]==='GREEN'?'✓':s[0]==='RED'?'✕':s[0]==='NA'?'?':'!'}</div>
+    <div class="s-name">${i+1}. ${s[1]}</div><div class="s-sub">${s[2]}</div>
+    <div class="s-state">${lab[s[0]]}</div><div class="s-val">${s[3]}</div></div>`).join('')+
+    (f.available?`<div class="src" style="grid-column:1/-1">Gate 3 source: ${f.source||'CBOT Fed Funds futures'} · contract ${f.contract||'—'}${f.price_date?' ('+f.price_date+')':''}${f.effr!=null?' · effective rate '+f.effr+'%':''}${f.implied_rate_after!=null?' · implied rate after meeting '+f.implied_rate_after+'%':''}</div>`:'');
+}
+function fmtDate(s){if(!s||s==='—')return s||'—';const d=new Date(s+'T12:00:00Z');return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});}
+
+/* ── Module B ── */
+const LWC=window.LightweightCharts;
+function baseChart(el,dp){
+  return LWC.createChart(el,{autoSize:true,layout:{background:{type:'solid',color:'#060F1A'},textColor:'#94A3B8',fontFamily:'Inter'},
+    grid:{vertLines:{color:'rgba(255,255,255,0.04)'},horzLines:{color:'rgba(255,255,255,0.04)'}},
+    rightPriceScale:{borderColor:'rgba(255,255,255,0.08)'},timeScale:{borderColor:'rgba(255,255,255,0.08)'},
+    crosshair:{mode:0},localization:{priceFormatter:p=>p.toFixed(dp)}});
+}
+function lineData(candles,vals){const o=[];for(let i=0;i<candles.length;i++)if(!isNaN(vals[i]))o.push({time:candles[i].time,value:vals[i]});return o;}
+function addLine(ch,color,data,w=2,style=0){const s=ch.addLineSeries({color,lineWidth:w,lineStyle:style,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});s.setData(data);return s;}
+function resetChart(key,el,dp){if(charts[key]){charts[key].remove();}charts[key]=baseChart(el,dp);return charts[key];}
+
+function renderMacroCharts(){
+  if(!LWC)return;
+  const t=D.macro.us10y.candles, tc=t.map(c=>c.close);
+  let ch=resetChart('tnx',document.getElementById('chTnx'),3);
+  const ys=ch.addAreaSeries({lineColor:'#F1F5F9',topColor:'rgba(241,245,249,0.12)',bottomColor:'rgba(241,245,249,0)',lineWidth:2,priceLineVisible:false});
+  ys.setData(t.map(c=>({time:c.time,value:c.close})));
+  addLine(ch,'#22D3EE',lineData(t,calculateSMA(tc,50)));
+  addLine(ch,'#94A3B8',lineData(t,calculateSMA(tc,200)),2);
+  ch.timeScale().fitContent();
+  document.getElementById('tnxPx').innerHTML=`${last(tc).toFixed(3)}% <span style="color:${EV.cond1==='GREEN'?'#22c55e':EV.cond1==='AMBER'?'#F59E0B':'#ef4444'}">● ${EV.cond1}</span>`;
+
+  const h=D.macro.hyg.candles, hc=h.map(c=>c.close);
+  ch=resetChart('hyg',document.getElementById('chHyg'),2);
+  const cs=ch.addCandlestickSeries({upColor:'#22c55e',downColor:'#ef4444',borderVisible:false,wickUpColor:'#22c55e',wickDownColor:'#ef4444',priceLineVisible:false});
+  cs.setData(h.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+  addLine(ch,'#22c55e',lineData(h,calculateEMA(hc,20)));
+  addLine(ch,'#FB923C',lineData(h,calculateSMA(hc,50)));
+  const brk=(hc[hc.length-6]||last(hc))*0.985;
+  cs.createPriceLine({price:brk,color:'#ef4444',lineWidth:2,lineStyle:LWC.LineStyle.Dashed,axisLabelVisible:true,title:'−1.5% 5d'});
+  ch.timeScale().fitContent();
+  document.getElementById('hygPx').innerHTML=`${last(hc).toFixed(2)} <span style="color:${EV.cond2==='GREEN'?'#22c55e':'#ef4444'}">● ${EV.cond2}</span>`;
+}
+
+function legsFor(m){
+  return (D.baskets[m]||[]).map(a=>{
+    const c=a.candles||[];const lastClose=c.length?last(c).close:null;
+    return {ticker:a.ticker,name:a.name,role:a.role,weight:a.weight,targetMult:a.target_mult,currency:a.currency||(m==='uk'?'GBP':'USD'),
+      candles:c,price:a.live_price||lastClose,swingLow:c.length>=10?findRecentSwingLow(c,10):null};
+  });
+}
+function renderBasket(){
+  const legs=legsFor(market);
+  document.getElementById('basketTabs').innerHTML=legs.map((l,i)=>`<button class="tab ${i===activeLeg?'active':''}" onclick="activeLeg=${i};renderBasket()">${l.ticker.replace('.L','')}<small>${Math.round(l.weight*100)}%</small></button>`).join('');
+  const l=legs[activeLeg];if(!l||!LWC||!l.candles.length||!l.price)return;
+  document.getElementById('bName').textContent=`${l.ticker} · ${l.name}`;
+  document.getElementById('basketSub').textContent=market==='uk'?'LSE GBP lines, prices in pounds · daily candles':'Daily candles · last ~14 months';
+  const c=l.candles, cl=c.map(x=>x.close), cur=l.currency, dp=last(cl)<10?3:2;
+  const ch=resetChart('basket',document.getElementById('chBasket'),dp);
+  const cs=ch.addCandlestickSeries({upColor:'#22c55e',downColor:'#ef4444',borderVisible:false,wickUpColor:'#22c55e',wickDownColor:'#ef4444',priceLineVisible:false});
+  cs.setData(c.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+  const vs=ch.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'',color:'rgba(148,163,184,0.35)'});
+  vs.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0}});
+  vs.setData(c.map(x=>({time:x.time,value:x.volume,color:x.close>=x.open?'rgba(34,197,94,0.35)':'rgba(239,68,68,0.35)'})));
+  cs.priceScale().applyOptions({scaleMargins:{top:0.06,bottom:0.22}});
+  addLine(ch,'#FACC15',lineData(c,calculateEMA(cl,10)),1.5);
+  addLine(ch,'#3B82F6',lineData(c,calculateEMA(cl,20)),1.5);
+  addLine(ch,'#A855F7',lineData(c,calculateSMA(cl,50)),1.5);
+  const tgt=l.price*l.targetMult;
+  if(l.swingLow)cs.createPriceLine({price:l.swingLow,color:'#ef4444',lineWidth:2,lineStyle:LWC.LineStyle.Dashed,axisLabelVisible:true,title:'Stop'});
+  cs.createPriceLine({price:tgt,color:'#22c55e',lineWidth:2,lineStyle:LWC.LineStyle.Dashed,axisLabelVisible:true,title:`T1 +${Math.round((l.targetMult-1)*100)}%`});
+  ch.timeScale().setVisibleLogicalRange({from:Math.max(0,c.length-130),to:c.length+3});
+  const chg=c.length>1?(last(cl)/cl[cl.length-2]-1)*100:0;
+  document.getElementById('bPx').innerHTML=`${fmtP(l.price,cur,dp)} <span class="${chg>=0?'pos':'neg'}">${pct(chg,2)}</span>`;
+  const stopPct=l.swingLow?(l.price-l.swingLow)/l.price*100:NaN;
+  document.getElementById('bLevels').innerHTML=[
+    [fmtP(l.price,cur,dp),l.ticker.endsWith('.L')?'Last price (£)':'Last price'],
+    [fmtP(l.swingLow,cur,dp),'Swing-low stop'],[isNaN(stopPct)?'—':'−'+stopPct.toFixed(1)+'%','Distance to stop'],
+    [fmtP(tgt,cur,dp),`Target 1 (+${Math.round((l.targetMult-1)*100)}%)`],
+    [(l.role==='leveraged'?'3× daily':'1×'),'Leverage']
+  ].map(x=>`<div class="lvl"><div class="v">${x[0]}</div><div class="l">${x[1]}</div></div>`).join('');
+}
+
+/* ── Module C ── */
+function renderSizer(){
+  const legs=legsFor(market), cur=market==='uk'?'GBP':'USD';
+  const acct=Math.max(+document.getElementById('acct').value||0,0), risk=Math.min(Math.max(+document.getElementById('risk').value||0,0),5);
+  const rows=calculateBasketSizing({accountSize:acct,maxRiskPct:risk,tranche,legs});
+  const totCap=rows.reduce((s,r)=>s+r.allocatedCapital,0), totRisk=rows.reduce((s,r)=>s+r.dollarRisk,0);
+  document.getElementById('allocTbl').innerHTML=`<tr><th>ETF</th><th>Basket wt</th><th>This tranche</th><th>Entry (last)</th><th>Units</th><th>Capital</th><th>Hard stop</th><th>Target 1</th><th>Loss at stop</th></tr>`+
+    rows.map(r=>{const dp=r.entryPrice<10?3:2;return `<tr><td><span class="tk">${r.ticker}</span><span class="nm">${r.name}</span></td>
+      <td>${r.basketWeight.toFixed(0)}%</td><td>${r.trancheWeight.toFixed(0)}%</td><td>${fmtP(r.entryPrice,cur,dp)}</td>
+      <td>${r.shares.toLocaleString('en-GB')}</td><td>${fmtM(r.allocatedCapital,cur)}</td>
+      <td class="stop">${r.ok?fmtP(r.stopPrice,cur,dp)+` <small>(−${r.stopDistPct.toFixed(1)}%)</small>`:'—'}</td>
+      <td class="tgt">${fmtP(r.target1Price,cur,dp)} <small>(+${Math.round((r.targetMult-1)*100)}%)</small></td><td>${fmtM(r.dollarRisk,cur)}</td></tr>`;}).join('')+
+    `<tr class="tot"><td>Total</td><td>100%</td><td>${tranche===1?'40%':'100%'}</td><td></td><td></td><td>${fmtM(totCap,cur)} <small>(${acct?(totCap/acct*100).toFixed(0):0}% of account)</small></td><td></td><td></td><td>${fmtM(totRisk,cur)} <small>(${acct?(totRisk/acct*100).toFixed(2):0}%)</small></td></tr>`;
+  const w=[];
+  rows.filter(r=>!r.ok).forEach(r=>w.push(`${r.ticker}: price is at or below its 10-day swing low, so there is no valid stop — the leg is left out.`));
+  rows.filter(r=>r.ok&&r.stopDistPct>15).forEach(r=>w.push(`${r.ticker}: stop is ${r.stopDistPct.toFixed(0)}% away — a wide stop means a small position for the same risk.`));
+  if(EV&&EV.code!=='T1'&&EV.code!=='T2')w.push(`The model's entry conditions are <b>not</b> currently met (${document.getElementById('vText').textContent}). Sizing is shown for illustration only.`);
+  if(EV&&EV.code==='T1'&&tranche===2)w.push('The model currently shows the pilot (Tranche 1) condition only — Tranche 2 sizing is for illustration.');
+  if(D.sample)w.push('Sample data — figures are not real prices.');
+  document.getElementById('sizerWarn').innerHTML=w.map(x=>`<div class="warn">${x}</div>`).join('');
+}
+
+/* ── Module D: clock ── */
+// NYSE full-day holidays and 13:00 ET early closes (NYSE published calendar)
+const NYSE_HOL=new Set(['2026-12-25','2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-12-24']);
+const NYSE_EARLY=new Set(['2026-12-24','2027-11-26']);
+function etParts(d){const p={};new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',weekday:'short'}).formatToParts(d).forEach(x=>p[x.type]=x.value);return p;}
+function etDate(ymd,h,mi){const [y,m,d]=ymd.split('-').map(Number);let g=Date.UTC(y,m-1,d,h,mi);
+  for(let k=0;k<2;k++){const p=etParts(new Date(g));const asUTC=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);g+=Date.UTC(y,m-1,d,h,mi)-asUTC;}return new Date(g);}
+function addDays(ymd,n){const d=new Date(ymd+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function isTradingDay(ymd){const w=new Date(ymd+'T12:00:00Z').getUTCDay();return w!==0&&w!==6&&!NYSE_HOL.has(ymd);}
+function ukTime(d){return d.toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'});}
+function ukDay(d){return d.toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'});}
+function hms(ms){const s=Math.max(0,Math.floor(ms/1000));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return [h,m,x].map(v=>String(v).padStart(2,'0')).join(':');}
+function windowFor(ymd){const close=NYSE_EARLY.has(ymd)?13:16;return {start:etDate(ymd,close-1,30),end:etDate(ymd,close,0),early:NYSE_EARLY.has(ymd)};}
+function tickClock(){
+  const now=new Date(), p=etParts(now), today=`${p.year}-${p.month}-${p.day}`;
+  let day=today, w=null;
+  for(let i=0;i<10;i++){if(isTradingDay(day)){w=windowFor(day);if(now<w.end)break;}day=addDays(day,1);w=null;}
+  const box=document.getElementById('clockBox');
+  if(w){
+    const open=now>=w.start&&now<w.end;box.classList.toggle('open',open);
+    document.getElementById('clockState').textContent=open?'● US close confirmation window OPEN':'US close confirmation window opens in';
+    document.getElementById('clockBig').textContent=hms((open?w.end:w.start)-now);
+    document.getElementById('clockSm').innerHTML=`${open?'Closes at':'Window:'} ${ukDay(w.start)} · <b>${ukTime(w.start)}–${ukTime(w.end)}</b> UK (${w.early?'12:30–13:00':'15:30–16:00'} ET${w.early?' · early close':''}). The rules act on near-final daily bars in this window.`;
+  }
+  // CPI / NFP alerts
+  const al=[];const rel=(D.releases||[]).filter(r=>r.date);
+  rel.forEach(r=>{
+    const t=etDate(r.date,8,30), t30=new Date(t.getTime()+30*60000);
+    const name=r.event==='Non-Farm Payrolls'?'US jobs report (NFP)':'US CPI inflation';
+    if(now>=t&&now<t30)al.push(`<div class="alert red"><b>⚠ ${name} released at ${ukTime(t)} UK.</b> The rules avoid acting for the first 30 minutes — until ${ukTime(t30)} UK.</div>`);
+    else if(r.date===today&&now<t)al.push(`<div class="alert amb"><b>${name} today at ${ukTime(t)} UK.</b> The rules avoid acting from ${ukTime(t)} to ${ukTime(t30)} UK.</div>`);
+  });
+  const next=rel.filter(r=>etDate(r.date,9,0)>now).sort((a,b)=>a.date.localeCompare(b.date));
+  next.forEach(r=>{const t=etDate(r.date,8,30);al.push(`<div class="alert ok">Next ${r.event==='Non-Farm Payrolls'?'NFP':'CPI'}: <b>${ukDay(t)} · ${ukTime(t)} UK</b> <span style="color:#475569">(${r.source||'FRED release calendar'})</span></div>`);});
+  if(D.fed&&D.fed.next_meeting&&D.fed.next_meeting!=='—'){const t=etDate(D.fed.next_meeting,14,0);al.push(`<div class="alert ok">Next FOMC decision: <b>${ukDay(t)} · ${ukTime(t)} UK</b></div>`);}
+  if(!al.length)al.push('<div class="alert ok">Release calendar loads with live data.</div>');
+  document.getElementById('alerts').innerHTML=al.join('');
+}
+setInterval(tickClock,1000);
+
+/* ── Track record ── */
+function renderTrack(){
+  const t=D.track_record, el=document.getElementById('trBody');
+  if(!t){el.innerHTML=`<p class="note">${D.sample?'Loads with live data.':'Track record temporarily unavailable.'}</p>`;return;}
+  document.getElementById('trRange').textContent=`${fmtDate(t.from)} – ${fmtDate(t.to)} · US basket`;
+  const col=(title,o,color)=>{const r=(h)=>{const s=o&&o[h];if(!s)return '<div class="tr-row"><span>'+h+'</span><span>—</span></div>';
+      return `<div class="tr-row"><span>${h==='1m'?'Next 1 month':'Next 3 months'} · avg</span><span class="${s.mean>=0?'pos':'neg'}">${pct(s.mean)}</span></div>
+      <div class="tr-row"><span>median</span><span class="${s.median>=0?'pos':'neg'}">${pct(s.median)}</span></div>
+      <div class="tr-row"><span>% positive</span><span>${s.hit_rate}%</span></div>
+      <div class="tr-row"><span>worst</span><span class="neg">${pct(s.worst)}</span></div>`;};
+    const n=o&&o['1m']?o['1m'].n:0;
+    return `<div class="tr-col"><h4 style="color:${color}">${title} <span style="color:#64748B;font-weight:600">· ${n} ${title.startsWith('Every')?'days':'signals'}</span></h4>${r('1m')}${r('3m')}</div>`;};
+  el.innerHTML=`<div class="tr-grid">${col('Pilot condition triggered',t.pilot,'#FBBF24')}${col('Recession-trap pattern',t.trap,'#fca5a5')}${col('Every day (baseline)',t.baseline,'#94A3B8')}</div>
+    ${t.recent_pilot_signals&&t.recent_pilot_signals.length?`<details class="expander"><summary>Most recent pilot-condition signals</summary><div class="exp-body"><div class="tbl-wrap"><table class="alloc" style="min-width:0"><tr><th>Signal date</th><th>Basket next 1m</th><th>Basket next 3m</th></tr>${t.recent_pilot_signals.map(s=>`<tr><td>${fmtDate(s.date)}</td><td class="${(s.r1m||0)>=0?'pos':'neg'}">${s.r1m==null?'pending':pct(s.r1m)}</td><td class="${(s.r3m||0)>=0?'pos':'neg'}">${s.r3m==null?'pending':pct(s.r3m)}</td></tr>`).join('')}</table></div></div></details>`:''}
+    <p class="note"><b>How to read this:</b> compare the pilot column with the baseline — the rules only add value if returns after a signal are better than on a random day. ${t.rule} ${t.basket}. Returns ignore costs, spreads, currency and stops. A small number of signals means wide uncertainty.</p>
+    <div class="src">Source: ${t.source}</div>`;
+}
+
+load();
+</script>
+</body>
+</html>

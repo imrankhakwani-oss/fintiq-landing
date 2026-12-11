@@ -1,5 +1,9 @@
 {
   "redirects": [
-    { "source": "/deep-dive.htm", "destination": "/deep-dive.html", "permanent": true }
+    { "source": "/deep-dive.htm", "destination": "/deep-dive.html", "permanent": true },
+    { "source": "/rate-pivot-desk.html", "destination": "/tools/rate-pivot-desk", "permanent": true }
+  ],
+  "rewrites": [
+    { "source": "/tools/rate-pivot-desk", "destination": "/rate-pivot-desk.html" }
   ]
 }
