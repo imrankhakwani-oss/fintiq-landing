@@ -1,0 +1,414 @@
+"""
+Deep Dive · Technical · "Stock Story" — descriptive, fact-based picture of a stock's price behaviour.
+
+Answers: how has the stock behaved historically, where is it now, what is the market
+saying about it, and how does the price trend line up with the business fundamentals.
+Everything here is computed from price/volume history (Yahoo Finance, adjusted) and
+company data; nothing is a forecast. Wording on the page is descriptive (FCA-safe).
+
+Public entry point: build_story(full_df, info, ticker, mom_quantiles, earnings_date)
+"""
+import math, time
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+
+_SECTOR_ETF = {
+    "Technology": "XLK", "Financial Services": "XLF", "Healthcare": "XLV",
+    "Consumer Cyclical": "XLY", "Consumer Defensive": "XLP", "Energy": "XLE",
+    "Industrials": "XLI", "Basic Materials": "XLB", "Real Estate": "XLRE",
+    "Utilities": "XLU", "Communication Services": "XLC",
+}
+_PERIODS = [("1M", 21), ("3M", 63), ("6M", 126), ("1Y", 252), ("3Y", 756), ("5Y", 1260)]
+_ref_cache: dict = {}
+_REF_TTL = 6 * 3600
+
+
+def _num(x, nd=2):
+    try:
+        f = float(x)
+        return None if (f != f or f in (float("inf"), float("-inf"))) else round(f, nd)
+    except Exception:
+        return None
+
+
+def _ref_close(sym: str) -> pd.Series:
+    """Adjusted daily closes for an index/sector ETF, cached 6h."""
+    hit = _ref_cache.get(sym)
+    if hit and time.time() - hit[0] < _REF_TTL:
+        return hit[1]
+    try:
+        s = yf.Ticker(sym).history(period="max", auto_adjust=True)["Close"].dropna()
+        ix = pd.to_datetime(s.index)
+        if ix.tz is not None:
+            ix = ix.tz_localize(None)
+        s.index = ix.normalize()
+    except Exception:
+        s = pd.Series(dtype=float)
+    _ref_cache[sym] = (time.time(), s)
+    return s
+
+
+def _ret(c: pd.Series, n: int):
+    return None if len(c) <= n else float(c.iloc[-1] / c.iloc[-1 - n] - 1)
+
+
+# ── trend ────────────────────────────────────────────────────────────────────────
+def _trend(c: pd.Series) -> dict:
+    sma50, sma200 = c.rolling(50).mean(), c.rolling(200).mean()
+    p, m50, m200 = float(c.iloc[-1]), sma50.iloc[-1], sma200.iloc[-1]
+    if m200 != m200:
+        daily = "Insufficient data"
+    elif p > m200 and m50 > m200 and p > m50:
+        daily = "Uptrend"
+    elif p < m200 and m50 < m200 and p < m50:
+        daily = "Downtrend"
+    else:
+        daily = "Sideways / mixed"
+
+    w = c.resample("W-FRI").last().dropna()
+    stage, stage_note = None, None
+    if len(w) >= 40:
+        ma30 = w.rolling(30).mean()
+        slope = float(ma30.iloc[-1] / ma30.iloc[-5] - 1)          # 4-week change of the 30-week MA
+        above = float(w.iloc[-1]) > float(ma30.iloc[-1])
+        prior = float(ma30.iloc[-1] / ma30.iloc[-27] - 1) if len(ma30.dropna()) >= 27 else 0.0
+        flat = abs(slope) < 0.005
+        if above and slope > 0.005:
+            stage, stage_note = 2, "Advancing — price above a rising 30-week average"
+        elif (not above) and slope < -0.005:
+            stage, stage_note = 4, "Declining — price below a falling 30-week average"
+        elif flat and prior > 0.10:
+            stage, stage_note = 3, "Topping / range after an advance — 30-week average flattening"
+        elif flat and prior < -0.10:
+            stage, stage_note = 1, "Basing after a decline — 30-week average flattening"
+        elif above:
+            stage, stage_note = None, "Transition — price back above a still-falling or flat 30-week average"
+        else:
+            stage, stage_note = None, "Transition — price dipped below a still-rising or flat 30-week average"
+
+    try:
+        m = c.resample("ME").last().dropna()          # pandas ≥ 2.2
+    except (ValueError, KeyError):
+        m = c.resample("M").last().dropna()           # older pandas
+    monthly = None
+    if len(m) >= 11:
+        ma10 = m.rolling(10).mean()
+        monthly = "Above 10-month average (long-term uptrend)" if float(m.iloc[-1]) > float(ma10.iloc[-1]) \
+            else "Below 10-month average (long-term downtrend)"
+    return {
+        "daily": daily, "weekly_stage": stage, "weekly_note": stage_note, "monthly": monthly,
+        "pct_vs_sma50": _num((p / m50 - 1) * 100, 1) if m50 == m50 else None,
+        "pct_vs_sma200": _num((p / m200 - 1) * 100, 1) if m200 == m200 else None,
+        "overall": "up" if daily == "Uptrend" else ("down" if daily == "Downtrend" else "sideways"),
+    }
+
+
+# ── risk profile ─────────────────────────────────────────────────────────────────
+def _drawdowns(c: pd.Series) -> dict:
+    v = c.values.astype(float)
+    peak = np.maximum.accumulate(v)
+    dd = v / peak - 1
+    eps, in_dd, start, trough = [], False, 0, 0
+    for i in range(len(v)):
+        if dd[i] < 0 and not in_dd:
+            in_dd, start, trough = True, max(i - 1, 0), i
+        if in_dd:
+            if dd[i] < dd[trough]:
+                trough = i
+            if dd[i] >= 0:
+                eps.append((start, trough, i)); in_dd = False
+    if in_dd:
+        eps.append((start, trough, None))
+    d = c.index
+    top = sorted([e for e in eps if dd[e[1]] <= -0.10], key=lambda e: dd[e[1]])[:3]
+    episodes = []
+    for s, t, r in top:
+        episodes.append({
+            "peak": d[s].strftime("%Y-%m-%d"), "trough": d[t].strftime("%Y-%m-%d"),
+            "depth_pct": _num(dd[t] * 100, 1),
+            "recovered": d[r].strftime("%Y-%m-%d") if r is not None else None,
+            "months_to_recover": _num((r - t) / 21, 1) if r is not None else None,
+        })
+    return {"current_pct": _num(dd[-1] * 100, 1), "max_pct": _num(dd.min() * 100, 1),
+            "worst": episodes, "history_from": d[0].strftime("%Y-%m-%d")}
+
+
+def _risk(c: pd.Series, idx: pd.Series) -> dict:
+    lr = np.log(c).diff().dropna()
+    vol = lr.rolling(252).std() * math.sqrt(252)
+    cur = vol.iloc[-1] if len(vol.dropna()) else np.nan
+    pct = float((vol.dropna() < cur).mean() * 100) if cur == cur else None
+    beta = None
+    if len(idx):
+        il = np.log(idx).diff()
+        j = pd.concat([lr, il], axis=1, join="inner").dropna().iloc[-504:]
+        if len(j) > 120 and j.iloc[:, 1].var() > 0:
+            beta = float(j.iloc[:, 0].cov(j.iloc[:, 1]) / j.iloc[:, 1].var())
+    return {"vol_1y_pct": _num(cur * 100, 1), "vol_percentile": _num(pct, 0), "beta_2y": _num(beta, 2),
+            "drawdowns": _drawdowns(c)}
+
+
+# ── entry context ────────────────────────────────────────────────────────────────
+def _stretch(c: pd.Series) -> dict:
+    sma200 = c.rolling(200).mean()
+    dist = (c / sma200 - 1).dropna()
+    if len(dist) < 300:
+        return {}
+    now = float(dist.iloc[-1])
+    pct = float((dist < now).mean() * 100)
+    edges = np.nanpercentile(dist.values, np.arange(10, 100, 10))
+    b = int(np.searchsorted(edges, now))
+    lo = -np.inf if b == 0 else edges[b - 1]
+    hi = np.inf if b >= len(edges) else edges[b]
+    cv = c.reindex(dist.index).values
+    H = 63
+    n = len(dist)
+    mask = (dist.values >= lo) & (dist.values < hi)
+    idx = np.where(mask[: n - H])[0]
+    fwd_all = cv[H:] / cv[:-H] - 1
+    fwd = cv[idx + H] / cv[idx] - 1 if len(idx) else np.array([])
+    label = ("Very extended above trend" if pct >= 90 else "Extended above trend" if pct >= 70 else
+             "Normal distance from trend" if pct >= 30 else "Below its usual trend level" if pct >= 10 else
+             "Deeply below trend")
+    return {
+        "pct_vs_sma200": _num(now * 100, 1), "percentile": _num(pct, 0), "label": label,
+        "similar_days": int(len(fwd)),
+        "similar_fwd3m_median_pct": _num(np.median(fwd) * 100, 1) if len(fwd) else None,
+        "similar_fwd3m_pos_pct": _num((fwd > 0).mean() * 100, 0) if len(fwd) else None,
+        "all_fwd3m_median_pct": _num(np.median(fwd_all) * 100, 1),
+        "all_fwd3m_pos_pct": _num((fwd_all > 0).mean() * 100, 0),
+        "bucket_range_pct": [_num(lo * 100, 1) if np.isfinite(lo) else None, _num(hi * 100, 1) if np.isfinite(hi) else None],
+    }
+
+
+def _levels(df: pd.DataFrame) -> dict:
+    h, l, c = df["High"].values, df["Low"].values, df["Close"].values
+    tr = np.maximum(h[1:] - l[1:], np.maximum(abs(h[1:] - c[:-1]), abs(l[1:] - c[:-1])))
+    atr = float(pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().iloc[-1]) if len(tr) else 0
+    n, w = len(c), 5
+    start = max(w, n - 252)
+    piv = []
+    for i in range(start, n - w):
+        if h[i] == h[i - w:i + w + 1].max():
+            piv.append(float(h[i]))
+        if l[i] == l[i - w:i + w + 1].min():
+            piv.append(float(l[i]))
+    piv.sort()
+    clusters = []
+    for p in piv:
+        if clusters and atr > 0 and p - clusters[-1][-1] <= atr:
+            clusters[-1].append(p)
+        else:
+            clusters.append([p])
+    lv = [(float(np.mean(cl)), len(cl)) for cl in clusters]
+    price = float(c[-1])
+    sup = sorted([x for x in lv if x[0] < price], key=lambda x: -x[0])[:3]
+    res = sorted([x for x in lv if x[0] > price], key=lambda x: x[0])[:3]
+    last = df.iloc[-252:]
+    return {
+        "atr": _num(atr, 4), "atr_pct": _num(atr / price * 100, 2) if price else None,
+        "support": [{"price": _num(p, 4), "touches": t} for p, t in sup],
+        "resistance": [{"price": _num(p, 4), "touches": t} for p, t in res],
+        "high_52w": _num(last["High"].max(), 4), "low_52w": _num(last["Low"].min(), 4),
+    }
+
+
+def _volume(df: pd.DataFrame) -> dict:
+    c, v = df["Close"], df["Volume"].astype(float)
+    last = df.iloc[-50:]
+    chg = c.diff().iloc[-50:]
+    upv, dnv = float(v.iloc[-50:][chg > 0].sum()), float(v.iloc[-50:][chg < 0].sum())
+    ud = upv / dnv if dnv > 0 else None
+    avg20, avg252 = float(v.iloc[-20:].mean()), float(v.iloc[-252:].mean())
+    return {"updown_ratio_50d": _num(ud, 2),
+            "label": None if ud is None else ("Accumulation — more volume on up days" if ud >= 1.2 else
+                                              "Distribution — more volume on down days" if ud <= 0.8 else
+                                              "Balanced volume"),
+            "vol20_vs_1y": _num(avg20 / avg252, 2) if avg252 > 0 else None}
+
+
+# ── relative strength, momentum rank, attribution ────────────────────────────────
+def _relative(c: pd.Series, idx: pd.Series, sec: pd.Series, mom_q: list) -> dict:
+    out = {"returns": []}
+    for lab, n in _PERIODS:
+        s = _ret(c, n)
+        i = _ret(idx.reindex(c.index).ffill().dropna(), n) if len(idx) else None
+        x = _ret(sec.reindex(c.index).ffill().dropna(), n) if len(sec) else None
+        out["returns"].append({"period": lab, "stock": _num(s * 100 if s is not None else None, 1),
+                               "index": _num(i * 100 if i is not None else None, 1),
+                               "sector": _num(x * 100 if x is not None else None, 1)})
+    if len(idx):
+        j = pd.concat([c, idx], axis=1, join="inner").dropna()
+        if len(j) > 80:
+            rs = j.iloc[:, 0] / j.iloc[:, 1]
+            sl = float(rs.iloc[-1] / rs.iloc[-51] - 1)
+            out["rs_trend"] = "Outperforming the index (relative-strength line rising)" if sl > 0.02 else \
+                "Underperforming the index (relative-strength line falling)" if sl < -0.02 else \
+                "Moving in line with the index"
+            out["rs_change_50d_pct"] = _num(sl * 100, 1)
+    if len(c) > 253:
+        r121 = float(c.iloc[-22] / c.iloc[-253] - 1)
+        out["r12_1_pct"] = _num(r121 * 100, 1)
+        if mom_q and len(mom_q) >= 11:
+            q = np.array(mom_q, dtype=float)
+            pct = float(np.interp(r121, q, np.linspace(0, 100, len(q))))
+            out["momentum_percentile"] = _num(pct, 0)
+            out["momentum_leader"] = bool(pct >= 80)
+    return out
+
+
+def _attribution(c: pd.Series, idx: pd.Series, sec: pd.Series, days=126) -> dict:
+    if not len(idx):
+        return {}
+    df = pd.concat([np.log(c).diff(), np.log(idx).diff()], axis=1, join="inner")
+    cols = ["s", "m"]
+    if len(sec):
+        df = pd.concat([df, np.log(sec).diff()], axis=1, join="inner")
+        cols.append("x")
+    df.columns = cols
+    df = df.dropna().iloc[-252:]
+    if len(df) < 150:
+        return {}
+    y = df["s"].values
+    X = [np.ones(len(df)), df["m"].values]
+    if "x" in df:
+        X.append((df["x"] - df["m"]).values)          # sector move beyond the market
+    X = np.column_stack(X)
+    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+    win = df.iloc[-days:]
+    total = float(win["s"].sum())
+    market = float(coef[1] * win["m"].sum())
+    sector = float(coef[2] * (win["x"] - win["m"]).sum()) if "x" in df else None
+    company = total - market - (sector or 0.0)
+    return {"window_days": days, "total_pct": _num((math.exp(total) - 1) * 100, 1),
+            "market_pts": _num(market * 100, 1), "sector_pts": _num(sector * 100, 1) if sector is not None else None,
+            "company_pts": _num(company * 100, 1),
+            "beta_market": _num(coef[1], 2), "beta_sector": _num(coef[2], 2) if "x" in df else None,
+            "note": "Approximate split of the last ~6 months' move using a 1-year regression on the index"
+                    + (" and sector ETF" if "x" in df else "") + " (log-return points; parts add up to the total)."}
+
+
+# ── fundamentals vs price ────────────────────────────────────────────────────────
+def _fund_check(info: dict) -> dict:
+    g = lambda k: info.get(k)
+    checks = [
+        ("Operating margin above 10%", g("operatingMargins"), lambda v: v > 0.10),
+        ("Return on equity above 12%", g("returnOnEquity"), lambda v: v > 0.12),
+        ("Positive free cash flow", g("freeCashflow"), lambda v: v > 0),
+        ("Revenue growing (latest quarter, year on year)", g("revenueGrowth"), lambda v: v > 0),
+        ("Earnings growing (latest quarter, year on year)", g("earningsGrowth"), lambda v: v > 0),
+        ("Debt below 1× equity", g("debtToEquity"), lambda v: v < 100),
+        ("Current ratio above 1", g("currentRatio"), lambda v: v > 1),
+        ("Profitable (net margin above 0)", g("profitMargins"), lambda v: v > 0),
+    ]
+    items, passed, avail = [], 0, 0
+    for name, val, fn in checks:
+        if val is None:
+            items.append({"check": name, "pass": None}); continue
+        try:
+            ok = bool(fn(float(val)))
+        except Exception:
+            items.append({"check": name, "pass": None}); continue
+        avail += 1; passed += ok
+        items.append({"check": name, "pass": ok})
+    if avail < 5:
+        grade = "insufficient"
+    else:
+        r = passed / avail
+        grade = "strong" if r >= 0.75 else ("weak" if r <= 0.40 else "mixed")
+    return {"grade": grade, "passed": passed, "available": avail, "items": items,
+            "note": "Quick screen from Yahoo Finance company data — see the Business Analysis section for the full picture."}
+
+
+_MATRIX = {
+    ("strong", "up"): ("aligned_positive", "Aligned — business quality and price trend point the same way",
+                       "The fundamentals screen well and the price is in an uptrend: the market currently appears to be rewarding the business. The open questions are price and timing — see Valuation and the entry context below."),
+    ("strong", "down"): ("disagreement", "Market disagrees with the numbers",
+                         "The fundamentals screen well but the price is in a downtrend. Either the market is pricing a risk that the reported numbers don't show yet (check Catalysts and Business Analysis), or the price has fallen further than the business justifies (check Valuation). The breakdown below shows how much of the fall came from the market, the sector and the company itself."),
+    ("weak", "up"): ("running_ahead", "Price running ahead of the numbers",
+                     "The price is rising even though the reported fundamentals screen weak. Common reasons include expectations of a turnaround, a sector-wide rally lifting all boats, speculative or momentum buying, takeover interest, or short sellers covering. The breakdown below shows how much of the rise came from the market, the sector and the company itself — a mostly sector- or market-driven rise is more fragile."),
+    ("weak", "down"): ("aligned_negative", "Aligned — weak numbers and a falling price",
+                       "Both the fundamentals and the price trend are weak; the market appears to agree with the numbers. A recovery would usually need evidence of improvement in results first."),
+}
+
+
+def _matrix(fund_grade: str, trend: str) -> dict:
+    if fund_grade == "insufficient":
+        return {"key": "unknown", "title": "Not enough fundamental data", "text": "Yahoo Finance has too few fundamental fields for this company to compare with the price trend."}
+    if trend == "sideways" or fund_grade == "mixed":
+        return {"key": "neutral", "title": "No clear signal either way",
+                "text": f"Fundamentals screen {fund_grade} and the price trend is {('sideways' if trend == 'sideways' else ('an uptrend' if trend == 'up' else 'a downtrend'))}. Neither side gives a strong read on the other."}
+    k, t, x = _MATRIX[(fund_grade, trend)]
+    return {"key": k, "title": t, "text": x}
+
+
+def _market_view(info: dict, price: float) -> dict:
+    tm = info.get("targetMeanPrice")
+    if tm and price and tm / price > 20:        # LSE targets are quoted in pence; prices here are in pounds
+        tm = tm / 100
+    return {
+        "analyst_target_mean": _num(tm, 2),
+        "analyst_upside_pct": _num((tm / price - 1) * 100, 1) if tm and price else None,
+        "analyst_count": info.get("numberOfAnalystOpinions"),
+        "recommendation": info.get("recommendationKey"),
+        "short_pct_float": _num((info.get("shortPercentOfFloat") or 0) * 100, 1) if info.get("shortPercentOfFloat") else None,
+        "inst_pct": _num((info.get("heldPercentInstitutions") or 0) * 100, 1) if info.get("heldPercentInstitutions") else None,
+    }
+
+
+# ── public ───────────────────────────────────────────────────────────────────────
+def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None, earnings_date=None) -> dict:
+    """full: adjusted daily OHLCV (already in pounds for LSE), tz-naive DatetimeIndex."""
+    full = full.copy()
+    full.index = pd.to_datetime(full.index).tz_localize(None).normalize() if getattr(full.index, "tz", None) is not None \
+        else pd.to_datetime(full.index).normalize()
+    c = full["Close"].astype(float)
+    uk = ticker.upper().endswith(".L")
+    idx_sym = "^FTSE" if uk else "SPY"
+    sec_sym = None if uk else _SECTOR_ETF.get(info.get("sector") or "")
+    idx = _ref_close(idx_sym)
+    sec = _ref_close(sec_sym) if sec_sym else pd.Series(dtype=float)
+    price = float(c.iloc[-1])
+
+    trend = _trend(c)
+    fund = _fund_check(info or {})
+    rel = _relative(c, idx, sec, (mom_quantiles or {}).get("uk" if uk else "us"))
+    story = {
+        "as_of": full.index[-1].strftime("%Y-%m-%d"),
+        "history_start": full.index[0].strftime("%Y-%m-%d"),
+        "benchmarks": {"index": "FTSE 100 (price index)" if uk else "S&P 500 (SPY)", "sector": sec_sym,
+                       "sector_name": info.get("sector")},
+        "trend": trend,
+        "relative": rel,
+        "risk": _risk(c, idx),
+        "stretch": _stretch(c),
+        "levels": _levels(full),
+        "volume": _volume(full),
+        "attribution": _attribution(c, idx, sec),
+        "fundamentals": fund,
+        "matrix": _matrix(fund["grade"], trend["overall"]),
+        "market_view": _market_view(info or {}, price),
+        "earnings_date": earnings_date,
+        "sources": "Yahoo Finance daily prices (split/dividend adjusted, ~15 min delayed) and company data; "
+                   "index: " + ("FTSE 100" if uk else "SPY") + (f"; sector ETF: {sec_sym}" if sec_sym else ""),
+    }
+    return story
+
+
+def chart_payload(full: pd.DataFrame, daily_bars=1260) -> dict:
+    """Compact OHLCV arrays for the pro chart: last ~5y daily + full-history weekly."""
+    def pack(df):
+        return {"t": [d.strftime("%Y-%m-%d") for d in df.index],
+                "o": [_num(x, 4) for x in df["Open"]], "h": [_num(x, 4) for x in df["High"]],
+                "l": [_num(x, 4) for x in df["Low"]], "c": [_num(x, 4) for x in df["Close"]],
+                "v": [int(x) if x == x else 0 for x in df["Volume"]]}
+    full = full.copy()
+    full.index = pd.to_datetime(full.index).tz_localize(None) if getattr(full.index, "tz", None) is not None \
+        else pd.to_datetime(full.index)
+    d = full.iloc[-daily_bars:]
+    w = full.resample("W-FRI").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last",
+                                    "Volume": "sum"}).dropna(subset=["Close"])
+    return {"daily": pack(d), "weekly": pack(w)}

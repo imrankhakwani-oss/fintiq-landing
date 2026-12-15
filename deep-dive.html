@@ -43,6 +43,7 @@
 </script>
 <link rel="icon" href="/favicon.ico">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 
 <style>
 /* ── Reset & Base ── */
@@ -343,6 +344,54 @@ a{color:var(--gold);text-decoration:none}
 .chart-tab.active{background:rgba(245,166,35,0.12);color:var(--gold)}
 .chart-tab:hover:not(.active){background:rgba(255,255,255,0.04);color:var(--text)}
 .chart-pane{display:none}.chart-pane.active{display:block}
+/* ── Technical: pro chart + Stock Story ── */
+.pc-wrap{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.pc-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.pc-grp{display:flex;gap:2px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:7px;padding:2px}
+.pc-btn{background:none;border:none;color:var(--dim);font:600 0.68rem var(--font);padding:4px 8px;border-radius:5px;cursor:pointer}
+.pc-btn.on{background:var(--gold2);color:var(--gold)}
+.pc-chip{background:none;border:1px solid var(--border);color:var(--muted);font:600 0.64rem var(--font);padding:3px 8px;border-radius:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.pc-chip i{display:inline-block;width:10px;height:3px;border-radius:2px}
+.pc-chip.on{color:var(--text);border-color:rgba(245,166,35,.45)}
+.pc-legend{font-size:0.68rem;color:var(--dim);min-height:18px;margin-bottom:4px;font-variant-numeric:tabular-nums}
+.pc-legend b{color:var(--text);font-weight:600}
+.pc-main{height:380px;width:100%}
+.pc-sub{height:110px;width:100%;margin-top:6px}
+.pc-sublbl{font-size:0.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:6px}
+.pc-src{font-size:0.6rem;color:var(--muted);margin-top:6px}
+.ts-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.ts-card{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.ts-card.wide{grid-column:1/-1}
+.ts-h{font-size:0.62rem;text-transform:uppercase;letter-spacing:.07em;color:var(--gold);font-weight:700;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
+.ts-h span{color:var(--muted);font-weight:500;text-transform:none;letter-spacing:0}
+.ts-row{display:flex;justify-content:space-between;gap:10px;font-size:0.76rem;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.04)}
+.ts-row:last-child{border-bottom:none}
+.ts-row span:first-child{color:var(--muted)}
+.ts-row span:last-child{color:var(--text);font-weight:600;text-align:right}
+.ts-p{font-size:0.78rem;color:var(--dim);line-height:1.6;margin:6px 0}
+.ts-p b{color:var(--text)}
+.ts-src{font-size:0.6rem;color:var(--muted);margin-top:8px}
+.ts-tbl{width:100%;border-collapse:collapse;font-size:0.74rem}
+.ts-tbl th{color:var(--muted);font-weight:600;text-align:right;padding:5px 6px;border-bottom:1px solid var(--border);font-size:0.64rem;text-transform:uppercase}
+.ts-tbl th:first-child,.ts-tbl td:first-child{text-align:left}
+.ts-tbl td{padding:5px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,0.04)}
+.ts-pos{color:var(--green)}.ts-neg{color:var(--red)}
+.ts-matrix{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;font-size:0.66rem;margin:6px 0 10px;max-width:420px}
+.ts-matrix div{padding:6px 8px;border-radius:6px;text-align:center;color:var(--muted);background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04)}
+.ts-matrix .hd{background:none;border:none;font-weight:700;color:var(--dim)}
+.ts-matrix .act{background:var(--gold2);border-color:rgba(245,166,35,.5);color:var(--gold);font-weight:700}
+.ts-verdict{font-size:0.95rem;font-weight:800;color:var(--text);margin-bottom:4px}
+.ts-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,0.05);margin:8px 0 4px}
+.ts-bar div{height:100%}
+.ts-leg{display:flex;gap:12px;flex-wrap:wrap;font-size:0.68rem;color:var(--dim)}
+.ts-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.ts-checks{margin-top:6px;font-size:0.72rem}
+.ts-checks div{padding:2px 0;color:var(--dim)}
+.ts-flag{background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.3);border-radius:8px;padding:8px 10px;font-size:0.74rem;color:var(--gold);margin-top:8px}
+.ts-stage{display:flex;gap:4px;margin:6px 0}
+.ts-stage div{flex:1;text-align:center;font-size:0.6rem;padding:5px 2px;border-radius:5px;background:rgba(255,255,255,0.03);color:var(--muted);border:1px solid rgba(255,255,255,0.05)}
+.ts-stage div.act{background:var(--gold2);color:var(--gold);border-color:rgba(245,166,35,.5);font-weight:700}
+@media(max-width:700px){.ts-grid{grid-template-columns:1fr}.pc-main{height:300px}.ts-matrix{max-width:none}}
 .tech-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
 .tech-card{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .tech-card-title{font-size:0.6rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:8px}
@@ -2655,8 +2704,8 @@ function _copilotIncrementCredit(section) {
 // leaving the AI with only dates and no indicator values.
 function _techSummaryForCopilot(d) {
   if (!d) return {};
-  const { dates, ohlcv, ma50, ma200, bb_up, bb_low, rsi, macd, macd_signal, macd_hist, ...summary } = d;
-  return summary; // keeps: ticker, trend, momentum, volume, key_levels, options
+  const { dates, ohlcv, ma50, ma200, bb_up, bb_low, rsi, macd, macd_signal, macd_hist, chart, ...summary } = d;
+  return summary; // keeps: ticker, trend, momentum, volume, key_levels, options, story (Stock Story facts)
 }
 
 function _buildTavilyQuery(ticker, section, userText) {
@@ -3840,64 +3889,26 @@ function renderTechnical(d) {
     </div>
   </div>`;
 
-  // ── Tabbed Charts: Daily / Swing / Long Term ──
-  html += `
-  <div class="chart-tabs">
-    <div class="chart-tab active" onclick="_switchChartTab('daily',this)">📅 Daily <span style="font-size:0.6rem;font-weight:400;display:block;color:var(--muted)">3 Months</span></div>
-    <div class="chart-tab" onclick="_switchChartTab('swing',this)">📈 Swing <span style="font-size:0.6rem;font-weight:400;display:block;color:var(--muted)">1 Year</span></div>
-    <div class="chart-tab" onclick="_switchChartTab('longterm',this)">🏔️ Long Term <span style="font-size:0.6rem;font-weight:400;display:block;color:var(--muted)">3 Years</span></div>
-  </div>
+  // ── Stock Story: fundamentals vs price (headline card) ──
+  const st = d.story && !d.story.error ? d.story : null;
+  if (st) html += _tsMatrixCard(st, cs);
 
-  <div id="chart-pane-daily" class="chart-pane active">
-    <div class="tech-chart-wrap">
-      <div class="tech-chart-label">Price — 3 Months · RSI/MACD focus · momentum timing</div>
-      <canvas id="chart-price-daily" height="200"></canvas>
+  // ── Professional chart (TradingView lightweight-charts) ──
+  html += `<div class="pc-wrap">
+    <div class="pc-bar">
+      <div class="pc-grp" id="pcInt"><button class="pc-btn on" data-v="daily" onclick="_pcSet('interval','daily')">Daily</button><button class="pc-btn" data-v="weekly" onclick="_pcSet('interval','weekly')">Weekly</button></div>
+      <div class="pc-grp" id="pcRange">${['3M','6M','1Y','3Y','5Y','All'].map(r=>`<button class="pc-btn ${r==='1Y'?'on':''}" data-v="${r}" onclick="_pcSet('range','${r}')">${r}</button>`).join('')}</div>
+      <div id="pcChips" style="display:flex;gap:5px;flex-wrap:wrap"></div>
     </div>
-    <div class="indicator-chart-grid" style="margin-bottom:14px">
-      <div class="tech-chart-wrap" style="margin-bottom:0">
-        <div class="tech-chart-label">RSI (14) — <span style="color:${rsiCol}">${fmtN(mom.rsi)} · ${mom.rsi_signal || ''}</span></div>
-        <canvas id="chart-rsi-daily" height="130"></canvas>
-      </div>
-      <div class="tech-chart-wrap" style="margin-bottom:0">
-        <div class="tech-chart-label">MACD (12·26·9) — <span style="color:${macdCol}">${mom.macd_crossover || ''}</span></div>
-        <canvas id="chart-macd-daily" height="130"></canvas>
-      </div>
-    </div>
-  </div>
-
-  <div id="chart-pane-swing" class="chart-pane">
-    <div class="tech-chart-wrap">
-      <div class="tech-chart-label">Price — 1 Year · MA50 · MA200 · Bollinger Bands · support/resistance</div>
-      <canvas id="chart-price-swing" height="200"></canvas>
-    </div>
-    <div class="indicator-chart-grid" style="margin-bottom:14px">
-      <div class="tech-chart-wrap" style="margin-bottom:0">
-        <div class="tech-chart-label">RSI (14)</div>
-        <canvas id="chart-rsi-swing" height="130"></canvas>
-      </div>
-      <div class="tech-chart-wrap" style="margin-bottom:0">
-        <div class="tech-chart-label">MACD (12·26·9)</div>
-        <canvas id="chart-macd-swing" height="130"></canvas>
-      </div>
-    </div>
-  </div>
-
-  <div id="chart-pane-longterm" class="chart-pane">
-    <div class="tech-chart-wrap">
-      <div class="tech-chart-label">Price — 3 Years · MA200 · major trend · key structural levels</div>
-      <canvas id="chart-price-longterm" height="200"></canvas>
-    </div>
-    <div class="indicator-chart-grid" style="margin-bottom:14px">
-      <div class="tech-chart-wrap" style="margin-bottom:0">
-        <div class="tech-chart-label">RSI (14) — Long Term</div>
-        <canvas id="chart-rsi-longterm" height="130"></canvas>
-      </div>
-      <div class="tech-chart-wrap" style="margin-bottom:0">
-        <div class="tech-chart-label">MACD (12·26·9) — Long Term</div>
-        <canvas id="chart-macd-longterm" height="130"></canvas>
-      </div>
-    </div>
+    <div class="pc-legend" id="pcLegend"></div>
+    <div class="pc-main" id="pcMain"></div>
+    <div class="pc-sublbl" id="pcRsiLbl">RSI (14)</div><div class="pc-sub" id="pcRsi"></div>
+    <div class="pc-sublbl" id="pcMacdLbl">MACD (12 · 26 · 9)</div><div class="pc-sub" id="pcMacd"></div>
+    <div class="pc-src">Daily = last ~5 years of daily candles; Weekly = full history. Scroll is the page; drag the chart to pan, pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
   </div>`;
+
+  // ── Stock Story cards ──
+  if (st) { st._price = curr; html += _tsCards(st, cs); }
 
   // ── Stats grid ──
   html += `<div class="tech-grid">
@@ -3993,8 +4004,243 @@ function renderTechnical(d) {
   document.getElementById('tech-content').innerHTML = html;
   setStatus('technical', 'done');
 
-  // Render charts (Chart.js already loaded in <head>)
-  _buildTechCharts(d);
+  // Render the professional chart (lightweight-charts)
+  try { _buildProChart(d); } catch (e) { console.error('pro chart', e); }
+}
+
+// ════════════════════════════════════════════════════════════
+//  TECHNICAL · Stock Story cards (data from /technical → story)
+// ════════════════════════════════════════════════════════════
+const _tsN = (v, dp = 1, suf = '%') => (v == null || isNaN(v)) ? '—' : ((v > 0 && suf === '%') ? '+' : '') + Number(v).toFixed(dp) + suf;
+const _tsC = v => v == null ? '' : (v >= 0 ? 'ts-pos' : 'ts-neg');
+const _tsPx = (v, cs) => v == null ? '—' : cs + Number(v).toFixed(Number(v) < 10 ? 3 : 2);
+const _tsD = s => { if (!s) return '—'; const d = new Date(s + 'T12:00:00Z'); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+
+function _tsMatrixCard(st, cs) {
+  const m = st.matrix || {}, f = st.fundamentals || {}, tr = st.trend || {}, at = st.attribution || {};
+  const fg = f.grade, ov = tr.overall;
+  const cell = (g, t, txt) => `<div class="${fg === g && ov === t ? 'act' : ''}">${txt}</div>`;
+  let h = `<div class="ts-card wide" style="margin-bottom:14px">
+    <div class="ts-h">Fundamentals vs price <span>Does the market agree with the numbers?</span></div>
+    <div class="ts-matrix">
+      <div class="hd"></div><div class="hd">Price trending up</div><div class="hd">Price trending down</div>
+      <div class="hd">Strong fundamentals</div>${cell('strong', 'up', 'Aligned')}${cell('strong', 'down', 'Market disagrees')}
+      <div class="hd">Weak fundamentals</div>${cell('weak', 'up', 'Price ahead of the numbers')}${cell('weak', 'down', 'Aligned (weak)')}
+    </div>
+    <div class="ts-verdict">${m.title || '—'}</div>
+    <div class="ts-p">${m.text || ''}</div>`;
+  if (at && at.total_pct != null) {
+    const parts = [['Market', at.market_pts, '#38bdf8'], ['Sector', at.sector_pts, '#818cf8'], ['Company-specific', at.company_pts, '#f5a623']].filter(p => p[1] != null);
+    const tot = parts.reduce((s, p) => s + Math.abs(p[1]), 0) || 1;
+    h += `<div class="ts-p" style="margin-top:10px"><b>Where the last ~6 months' move came from:</b> the stock moved <b class="${_tsC(at.total_pct)}">${_tsN(at.total_pct)}</b>.
+        ${parts.map(p => `${p[0]} <b class="${_tsC(p[1])}">${_tsN(p[1], 1, ' pts')}</b>`).join(' · ')}</div>
+      <div class="ts-bar">${parts.map(p => `<div style="width:${Math.abs(p[1]) / tot * 100}%;background:${p[2]};opacity:${p[1] < 0 ? 0.45 : 1}"></div>`).join('')}</div>
+      <div class="ts-leg">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]}${p[1] < 0 ? ' (negative)' : ''}</span>`).join('')}</div>
+      <div class="ts-src">${at.note || ''} Market sensitivity (beta) ${at.beta_market ?? '—'}${at.beta_sector != null ? `, sector sensitivity ${at.beta_sector}` : ''}.</div>`;
+  }
+  if (f.items && f.items.length) {
+    h += `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:0.72rem;color:var(--gold)">Fundamental quick check — ${f.passed}/${f.available} passed (${fg})</summary>
+      <div class="ts-checks">${f.items.map(i => `<div>${i.pass === true ? '✅' : i.pass === false ? '❌' : '➖'} ${i.check}</div>`).join('')}</div>
+      <div class="ts-src">${f.note || ''}</div></details>`;
+  }
+  return h + `</div>`;
+}
+
+function _tsCards(st, cs) {
+  const tr = st.trend || {}, rel = st.relative || {}, rk = st.risk || {}, dd = rk.drawdowns || {},
+        sx = st.stretch || {}, lv = st.levels || {}, vo = st.volume || {}, mv = st.market_view || {}, bm = st.benchmarks || {};
+  const price = st._price;
+  let h = `<div class="ts-grid">`;
+
+  // 1. Trend across timeframes
+  const stg = tr.weekly_stage;
+  h += `<div class="ts-card"><div class="ts-h">Trend across timeframes <span>daily · weekly · monthly</span></div>
+    <div class="ts-row"><span>Daily (50 & 200-day averages)</span><span>${tr.daily || '—'}</span></div>
+    <div class="ts-row"><span>Price vs 50-day avg</span><span class="${_tsC(tr.pct_vs_sma50)}">${_tsN(tr.pct_vs_sma50)}</span></div>
+    <div class="ts-row"><span>Price vs 200-day avg</span><span class="${_tsC(tr.pct_vs_sma200)}">${_tsN(tr.pct_vs_sma200)}</span></div>
+    <div class="ts-row"><span>Monthly (10-month avg)</span><span>${tr.monthly || '—'}</span></div>
+    <div class="ts-p" style="margin-top:8px"><b>Weekly stage</b> (Weinstein's 4-stage cycle, 30-week average)</div>
+    <div class="ts-stage">${[[1, 'Basing'], [2, 'Advancing'], [3, 'Topping'], [4, 'Declining']].map(([n, l]) => `<div class="${stg === n ? 'act' : ''}">${n} · ${l}</div>`).join('')}</div>
+    <div class="ts-p">${tr.weekly_note || '—'}</div></div>`;
+
+  // 2. Performance vs benchmarks
+  const rows = (rel.returns || []).filter(r => r.stock != null);
+  h += `<div class="ts-card"><div class="ts-h">Performance vs benchmarks <span>${bm.index || ''}${bm.sector ? ' · sector ' + bm.sector : ''}</span></div>
+    <table class="ts-tbl"><tr><th>Period</th><th>Stock</th><th>Index</th>${bm.sector ? '<th>Sector</th>' : ''}<th>vs Index</th></tr>
+    ${rows.map(r => `<tr><td>${r.period}</td><td class="${_tsC(r.stock)}">${_tsN(r.stock)}</td><td>${_tsN(r.index)}</td>${bm.sector ? `<td>${_tsN(r.sector)}</td>` : ''}<td class="${_tsC(r.index != null ? r.stock - r.index : null)}">${r.index != null ? _tsN(r.stock - r.index, 1, ' pts') : '—'}</td></tr>`).join('')}</table>
+    <div class="ts-src">Total returns where available; the FTSE 100 is a price index.</div></div>`;
+
+  // 3. What the market is saying
+  h += `<div class="ts-card"><div class="ts-h">What the market is saying <span>positioning & expectations</span></div>
+    <div class="ts-row"><span>Relative strength vs index</span><span>${rel.rs_trend || '—'}</span></div>
+    <div class="ts-row"><span>12-1 month momentum</span><span class="${_tsC(rel.r12_1_pct)}">${_tsN(rel.r12_1_pct)}</span></div>
+    <div class="ts-row"><span>Momentum rank vs ~600 large caps</span><span>${rel.momentum_percentile != null ? 'stronger than ' + rel.momentum_percentile + '%' + (rel.momentum_leader ? ' · top 20%' : '') : '—'}</span></div>
+    <div class="ts-row"><span>Volume behaviour (50 days)</span><span>${vo.label || '—'}</span></div>
+    <div class="ts-row"><span>Analyst target (mean)</span><span>${mv.analyst_target_mean != null ? _tsPx(mv.analyst_target_mean, cs) + ` (${_tsN(mv.analyst_upside_pct)})` : '—'}</span></div>
+    <div class="ts-row"><span>Analysts · consensus</span><span>${mv.analyst_count ?? '—'} · ${(mv.recommendation || '—').replace('_', ' ')}</span></div>
+    <div class="ts-row"><span>Short interest (% of float)</span><span>${mv.short_pct_float != null ? mv.short_pct_float + '%' : '—'}</span></div>
+    <div class="ts-row"><span>Held by institutions</span><span>${mv.inst_pct != null ? mv.inst_pct + '%' : '—'}</span></div></div>`;
+
+  // 4. Risk profile
+  h += `<div class="ts-card"><div class="ts-h">Risk profile <span>how rough the ride has been</span></div>
+    <div class="ts-row"><span>Volatility (1 year, annualised)</span><span>${rk.vol_1y_pct != null ? rk.vol_1y_pct + '%' : '—'}${rk.vol_percentile != null ? ` · higher than ${rk.vol_percentile}% of its history` : ''}</span></div>
+    <div class="ts-row"><span>Beta vs index (2 years)</span><span>${rk.beta_2y ?? '—'}</span></div>
+    <div class="ts-row"><span>Below its all-time high</span><span class="${_tsC(dd.current_pct)}">${_tsN(dd.current_pct)}</span></div>
+    <div class="ts-row"><span>Worst fall since ${(dd.history_from || '').slice(0, 4)}</span><span class="ts-neg">${_tsN(dd.max_pct)}</span></div>
+    ${(dd.worst || []).length ? `<table class="ts-tbl" style="margin-top:6px"><tr><th>Biggest falls</th><th>Depth</th><th>Recovered</th></tr>
+      ${dd.worst.map(w => `<tr><td>${_tsD(w.peak)} → ${_tsD(w.trough)}</td><td class="ts-neg">${_tsN(w.depth_pct)}</td><td>${w.recovered ? `${_tsD(w.recovered)} (${w.months_to_recover} mo)` : 'not yet'}</td></tr>`).join('')}</table>` : ''}
+  </div>`;
+
+  // 5. Entry context (wide)
+  const sup = (lv.support || [])[0], res = (lv.resistance || [])[0];
+  const dist = (p) => price && p ? _tsN((p / price - 1) * 100) : '';
+  let earn = '';
+  if (st.earnings_date) {
+    const days = Math.round((new Date(st.earnings_date + 'T12:00:00Z') - new Date()) / 86400000);
+    earn = `<div class="ts-flag">📅 Next earnings: <b>${_tsD(st.earnings_date)}</b>${days >= 0 && days <= 21 ? ` — in ${days} days. Prices often move sharply on results; many investors wait until after the report.` : ''}</div>`;
+  }
+  h += `<div class="ts-card wide"><div class="ts-h">Entry context <span>where the price sits now, compared with its own history</span></div>
+    ${sx.percentile != null ? `<div class="ts-p">The price is <b>${_tsN(sx.pct_vs_sma200)}</b> vs its 200-day average — a bigger gap than on <b>${sx.percentile}%</b> of trading days in its history (<b>${sx.label}</b>).</div>
+    <div class="ts-p">On the <b>${sx.similar_days}</b> past days when the stock sat in a similar position, the price 3 months later was up in <b>${sx.similar_fwd3m_pos_pct ?? '—'}%</b> of cases (median <b class="${_tsC(sx.similar_fwd3m_median_pct)}">${_tsN(sx.similar_fwd3m_median_pct)}</b>). Across all days the figures were ${sx.all_fwd3m_pos_pct ?? '—'}% and ${_tsN(sx.all_fwd3m_median_pct)}. Overlapping days and one stock's history make this a rough guide, not a prediction.</div>` : '<div class="ts-p">Not enough history to compare.</div>'}
+    <div class="ts-row"><span>Nearest support (price clusters)</span><span>${sup ? `${_tsPx(sup.price, cs)} (${dist(sup.price)} · ${sup.touches} touches)` : '—'}</span></div>
+    <div class="ts-row"><span>Nearest resistance</span><span>${res ? `${_tsPx(res.price, cs)} (${dist(res.price)} · ${res.touches} touches)` : '—'}</span></div>
+    <div class="ts-row"><span>52-week range</span><span>${_tsPx(lv.low_52w, cs)} – ${_tsPx(lv.high_52w, cs)}</span></div>
+    <div class="ts-row"><span>Typical daily range (ATR 14)</span><span>${lv.atr != null ? _tsPx(lv.atr, cs) + ` (${lv.atr_pct}% of price)` : '—'}</span></div>
+    ${earn}
+    <div class="ts-src">Descriptive statistics from past prices — not a recommendation or forecast. Trading strategies with entry and exit rules will appear here in a later update. ${st.sources || ''}</div></div>`;
+  return h + `</div>`;
+}
+
+// ════════════════════════════════════════════════════════════
+//  TECHNICAL · Professional chart (TradingView lightweight-charts)
+// ════════════════════════════════════════════════════════════
+const _pc = { interval: 'daily', range: '1Y', ov: { fast: true, slow: true, ema: false, bb: false, lv: true }, charts: [], data: null, levels: null };
+const _PC_OV = [
+  { k: 'fast', d: 'SMA 50', w: 'SMA 10w', col: '#38bdf8' }, { k: 'slow', d: 'SMA 200', w: 'SMA 40w', col: '#f472b6' },
+  { k: 'ema', d: 'EMA 21', w: 'SMA 30w', col: '#facc15' }, { k: 'bb', d: 'Bollinger 20', w: 'Bollinger 20', col: '#94a3b8' },
+  { k: 'lv', d: 'Support / Resistance', w: 'Support / Resistance', col: '#10b981' }];
+
+function _pcSMA(a, n) { const o = Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
+function _pcEMA(a, n) { const o = []; const k = 2 / (n + 1); let p = a[0]; for (let i = 0; i < a.length; i++) { p = i ? a[i] * k + p * (1 - k) : a[0]; o.push(p); } return o; }
+function _pcSTD(a, n) { const o = Array(a.length).fill(NaN); for (let i = n - 1; i < a.length; i++) { let m = 0; for (let j = i - n + 1; j <= i; j++) m += a[j]; m /= n; let v = 0; for (let j = i - n + 1; j <= i; j++) v += (a[j] - m) ** 2; o[i] = Math.sqrt(v / n); } return o; }
+function _pcRSI(c, n = 14) { const o = Array(c.length).fill(NaN); let g = 0, l = 0; for (let i = 1; i < c.length; i++) { const d = c[i] - c[i - 1], up = Math.max(d, 0), dn = Math.max(-d, 0); if (i <= n) { g += up; l += dn; if (i === n) { g /= n; l /= n; o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); } } else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); } } return o; }
+function _pcMACD(c) { const e12 = _pcEMA(c, 12), e26 = _pcEMA(c, 26); const macd = c.map((_, i) => e12[i] - e26[i]); const sig = _pcEMA(macd, 9); return { macd, sig, hist: macd.map((m, i) => m - sig[i]) }; }
+function _pcLine(bars, vals) { return bars.map((b, i) => isFinite(vals[i]) ? { time: b.time, value: vals[i] } : { time: b.time }); }
+function _pcWeekly(D) {
+  const out = { t: [], o: [], h: [], l: [], c: [], v: [] }; let key = null;
+  D.t.forEach((t, i) => {
+    if (D.c[i] == null) return;
+    const dt = new Date(t + 'T00:00:00Z'); dt.setUTCDate(dt.getUTCDate() + ((5 - dt.getUTCDay() + 7) % 7));
+    const k = dt.toISOString().slice(0, 10);
+    if (k !== key) { key = k; out.t.push(k); out.o.push(D.o[i]); out.h.push(D.h[i]); out.l.push(D.l[i]); out.c.push(D.c[i]); out.v.push(D.v[i] || 0); }
+    else { const j = out.t.length - 1; out.h[j] = Math.max(out.h[j], D.h[i]); out.l[j] = Math.min(out.l[j], D.l[i]); out.c[j] = D.c[i]; out.v[j] += D.v[i] || 0; }
+  });
+  return out;
+}
+function _pcData(d) {
+  if (d.chart && d.chart.daily && d.chart.daily.t && d.chart.daily.t.length) return d.chart;
+  const o = d.ohlcv || {};
+  const daily = { t: d.dates || [], o: o.o || [], h: o.h || [], l: o.l || [], c: o.c || [], v: o.v || [] };
+  return { daily, weekly: _pcWeekly(daily) };
+}
+function _pcBars(P) { return (P.t || []).map((t, i) => ({ time: t, open: P.o[i], high: P.h[i], low: P.l[i], close: P.c[i], volume: P.v[i] })).filter(b => b.open != null && b.high != null && b.low != null && b.close != null); }
+function _pcChips() {
+  const el = document.getElementById('pcChips'); if (!el) return;
+  const W = _pc.interval === 'weekly';
+  el.innerHTML = _PC_OV.map(o => `<button class="pc-chip ${_pc.ov[o.k] ? 'on' : ''}" onclick="_pcToggle('${o.k}')"><i style="background:${o.col}"></i>${W ? o.w : o.d}</button>`).join('');
+}
+function _pcToggle(k) { _pc.ov[k] = !_pc.ov[k]; _pcChips(); _pcDraw(); }
+function _pcSet(k, v) {
+  _pc[k] = v;
+  const grp = document.getElementById(k === 'interval' ? 'pcInt' : 'pcRange');
+  if (grp) grp.querySelectorAll('.pc-btn').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (k === 'interval') _pcChips();
+  _pcDraw();
+}
+function _buildProChart(d) {
+  if (!window.LightweightCharts || !document.getElementById('pcMain')) return;
+  _pc.data = _pcData(d);
+  _pc.levels = d.story && !d.story.error ? d.story.levels : null;
+  const cur = (_session.fundamentals?.data?.overview || {}).currency;
+  _pc.cs = cur === 'GBP' ? '£' : cur === 'EUR' ? '€' : '$';
+  _pcChips(); _pcDraw();
+}
+function _pcDraw() {
+  const LW = window.LightweightCharts; if (!LW || !_pc.data) return;
+  _pc.charts.forEach(c => { try { c.remove(); } catch (_) {} }); _pc.charts = [];
+  const W = _pc.interval === 'weekly';
+  const bars = _pcBars(W ? _pc.data.weekly : _pc.data.daily); if (!bars.length) return;
+  const closes = bars.map(b => b.close);
+  const dp = closes[closes.length - 1] < 10 ? 3 : 2;
+  const pf = { type: 'price', precision: dp, minMove: Math.pow(10, -dp) };
+  const opts = showTime => ({
+    autoSize: true, layout: { background: { type: 'solid', color: '#0a1929' }, textColor: '#94a3b8', fontFamily: 'Inter' },
+    grid: { vertLines: { color: 'rgba(255,255,255,0.04)' }, horzLines: { color: 'rgba(255,255,255,0.04)' } },
+    rightPriceScale: { borderColor: '#1e3a5f', minimumWidth: 70 }, timeScale: { borderColor: '#1e3a5f', visible: showTime },
+    crosshair: { mode: 0 },
+    handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+    handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true } });
+
+  const main = LW.createChart(document.getElementById('pcMain'), opts(true));
+  const cs = main.addCandlestickSeries({ upColor: '#10b981', downColor: '#ef4444', borderVisible: false, wickUpColor: '#10b981', wickDownColor: '#ef4444', priceFormat: pf });
+  cs.setData(bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+  cs.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } });
+  const vs = main.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
+  vs.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+  vs.setData(bars.map((b, i) => ({ time: b.time, value: b.volume || 0, color: (i && b.close < bars[i - 1].close) ? 'rgba(239,68,68,0.35)' : 'rgba(16,185,129,0.35)' })));
+  const L = (col, vals, w = 1.5, style = 0) => { const s = main.addLineSeries({ color: col, lineWidth: w, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: pf }); s.setData(_pcLine(bars, vals)); };
+  if (_pc.ov.fast) L('#38bdf8', _pcSMA(closes, W ? 10 : 50));
+  if (_pc.ov.slow) L('#f472b6', _pcSMA(closes, W ? 40 : 200));
+  if (_pc.ov.ema) L('#facc15', W ? _pcSMA(closes, 30) : _pcEMA(closes, 21));
+  if (_pc.ov.bb) { const m = _pcSMA(closes, 20), sd = _pcSTD(closes, 20); L('rgba(148,163,184,0.7)', m.map((x, i) => x + 2 * sd[i]), 1, 2); L('rgba(148,163,184,0.7)', m.map((x, i) => x - 2 * sd[i]), 1, 2); }
+  if (_pc.ov.lv && _pc.levels) {
+    const lv = _pc.levels, DS = LW.LineStyle.Dashed;
+    (lv.support || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(16,185,129,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Support ×${s.touches}` }));
+    (lv.resistance || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(239,68,68,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Resistance ×${s.touches}` }));
+    if (lv.high_52w) cs.createPriceLine({ price: lv.high_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w high' });
+    if (lv.low_52w) cs.createPriceLine({ price: lv.low_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w low' });
+  }
+
+  const rsiC = LW.createChart(document.getElementById('pcRsi'), opts(false));
+  const rv = _pcRSI(closes, 14);
+  const rs = rsiC.addLineSeries({ color: '#f5a623', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } });
+  rs.setData(_pcLine(bars, rv));
+  rs.createPriceLine({ price: 70, color: 'rgba(239,68,68,0.5)', lineWidth: 1, lineStyle: LW.LineStyle.Dashed, axisLabelVisible: false });
+  rs.createPriceLine({ price: 30, color: 'rgba(16,185,129,0.5)', lineWidth: 1, lineStyle: LW.LineStyle.Dashed, axisLabelVisible: false });
+
+  const mC = LW.createChart(document.getElementById('pcMacd'), opts(false));
+  const { macd, sig, hist } = _pcMACD(closes);
+  const hs = mC.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+  hs.setData(bars.map((b, i) => isFinite(hist[i]) ? { time: b.time, value: hist[i], color: hist[i] >= 0 ? 'rgba(16,185,129,0.5)' : 'rgba(239,68,68,0.5)' } : { time: b.time }));
+  const ml = mC.addLineSeries({ color: '#38bdf8', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }); ml.setData(_pcLine(bars, macd));
+  const sl = mC.addLineSeries({ color: '#f472b6', lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false }); sl.setData(_pcLine(bars, sig));
+
+  _pc.charts = [main, rsiC, mC];
+  let syncing = false;
+  _pc.charts.forEach(src => src.timeScale().subscribeVisibleLogicalRangeChange(r => {
+    if (syncing || !r) return; syncing = true;
+    _pc.charts.forEach(dst => { if (dst !== src) dst.timeScale().setVisibleLogicalRange(r); });
+    syncing = false;
+  }));
+  const per = W ? { '3M': 13, '6M': 26, '1Y': 52, '3Y': 156, '5Y': 260 } : { '3M': 63, '6M': 126, '1Y': 252, '3Y': 756, '5Y': 1260 };
+  const n = Math.min(per[_pc.range] || bars.length, bars.length);
+  main.timeScale().setVisibleLogicalRange({ from: bars.length - n, to: bars.length + 2 });
+
+  const idx = new Map(bars.map((b, i) => [b.time, i]));
+  const legEl = document.getElementById('pcLegend');
+  const cur = _pc.cs || '$';
+  const fp = v => v == null ? '—' : cur + Number(v).toFixed(dp);
+  const setLeg = i => {
+    const b = bars[i]; if (!b || !legEl) return;
+    const prev = i ? bars[i - 1].close : b.open, ch = (b.close / prev - 1) * 100;
+    legEl.innerHTML = `${_tsD(b.time)} · O <b>${fp(b.open)}</b> H <b>${fp(b.high)}</b> L <b>${fp(b.low)}</b> C <b>${fp(b.close)}</b> <span class="${ch >= 0 ? 'ts-pos' : 'ts-neg'}">${_tsN(ch, 2)}</span> · Vol <b>${(b.volume || 0).toLocaleString()}</b>${isFinite(rv[i]) ? ` · RSI <b>${rv[i].toFixed(1)}</b>` : ''}`;
+  };
+  setLeg(bars.length - 1);
+  main.subscribeCrosshairMove(p => {
+    if (!p || !p.time) { setLeg(bars.length - 1); return; }
+    const t = p.time, key = typeof t === 'string' ? t : (typeof t === 'object' ? `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}` : new Date(t * 1000).toISOString().slice(0, 10));
+    const i = idx.get(key); if (i != null) setLeg(i);
+  });
 }
 
 function _switchChartTab(name, el) {

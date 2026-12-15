@@ -1714,7 +1714,15 @@ def _compute_momentum_screen() -> dict:
             "score": round(float(r["score"]), 2),
         })
         if len(picks) >= 12: break
-    return {"picks": picks, "universe": int(len(df)), "passed": passed,
+    # Distribution of 12-1 month returns per market — lets Deep Dive place any stock's momentum
+    # as a percentile of the universe without recomputing it.
+    qs = [i / 100 for i in range(101)]
+    r12_q = {}
+    for mk, flag in (("us", False), ("uk", True)):
+        s = df.loc[df["is_uk"] == flag, "r12"].dropna()
+        if len(s) >= 30:
+            r12_q[mk] = [round(float(x), 5) for x in s.quantile(qs).tolist()]
+    return {"picks": picks, "universe": int(len(df)), "passed": passed, "r12_q": r12_q,
             "computed_at": datetime.now().isoformat()}
 
 def _get_momentum_screen() -> dict:
@@ -1739,6 +1747,17 @@ def _get_momentum_screen() -> dict:
     except Exception as e:
         print(f"[MOMENTUM] failed: {e}", flush=True)
         return _mom_mem["data"] or {"picks": [], "universe": 0, "passed": 0, "error": str(e)}
+
+def _mom_quantiles() -> dict:
+    """Universe 12-1m return quantiles from the cached momentum screen (never triggers a recompute)."""
+    d = _mom_mem.get("data")
+    if not d:
+        try:
+            with open(f"{_DATA_DIR}/fintiq_momentum_cache.json") as fh:
+                d = json.load(fh).get("data")
+        except Exception:
+            d = None
+    return (d or {}).get("r12_q") or {}
 
 def _momentum_reason(p: dict) -> str:
     return (f"Ranked #{p['rank']} of the stocks passing the trend filter. 12-1 month return {p['r12_pct']:+.0f}%, "
@@ -5673,7 +5692,8 @@ def _run_technical(ticker: str):
         import pandas as pd, numpy as np
 
         tk = yf.Ticker(ticker)
-        hist = tk.history(period="3y")
+        full = tk.history(period="max")            # full history for the Stock Story + long charts
+        hist = full.iloc[-756:] if full is not None else full   # legacy fields stay on ~3 years
         if hist is None or hist.empty:
             _tech_jobs[ticker] = {'status': 'error', 'error': f"No price data for {ticker}", 'ts': time.time()}
             return
@@ -5750,8 +5770,8 @@ def _run_technical(ticker: str):
         else:
             trend_cls = "Insufficient data"
 
-        w52h = sf(highs.max())
-        w52l = sf(lows.min())
+        w52h = sf(highs.iloc[-252:].max())          # true 52-week range (was the 3-year range)
+        w52l = sf(lows.iloc[-252:].min())
         w52pct = round((curr - w52l) / (w52h - w52l) * 100, 1) if curr and w52h and w52l and w52h != w52l else None
 
         # ── RSI signal ──
@@ -5871,6 +5891,34 @@ def _run_technical(ticker: str):
         except Exception as oe:
             opts = {'error': str(oe)[:200]}
 
+        # ── Stock Story + pro-chart data (tech_story.py) ──
+        story, chart = None, None
+        try:
+            import tech_story as _ts
+            sc = full[['Open', 'High', 'Low', 'Close']].astype(float) * _price_scale
+            sc['Volume'] = full['Volume'].astype(float)
+            sc = sc.dropna(subset=['Close'])
+            try:
+                _info = tk.info or {}
+            except Exception:
+                _info = {}
+            _ed = None
+            try:
+                cal = tk.calendar
+                e = cal.get('Earnings Date') if isinstance(cal, dict) else None
+                if e:
+                    e0 = e[0] if isinstance(e, (list, tuple)) else e
+                    _ed = str(e0)[:10]
+                    if _ed < datetime.now().strftime('%Y-%m-%d'):
+                        _ed = None
+            except Exception:
+                pass
+            story = _ts.build_story(sc, _info, ticker, _mom_quantiles(), _ed)
+            chart = _ts.chart_payload(sc)
+        except Exception as se:
+            print(f"[TECH STORY] {ticker}: {se}", flush=True)
+            story = {'error': str(se)[:200]}
+
         result = {
             'ticker': ticker,
             'dates':  dates_arr,
@@ -5909,6 +5957,8 @@ def _run_technical(ticker: str):
                 'resistance2': w52h,  'resistance2_label': '52-week high',
             },
             'options': opts,
+            'story': story,
+            'chart': chart,
         }
 
         # clean NaN/None
