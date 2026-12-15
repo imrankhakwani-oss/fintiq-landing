@@ -5897,7 +5897,7 @@ def _run_technical(ticker: str):
             import tech_story as _ts
             sc = full[['Open', 'High', 'Low', 'Close']].astype(float) * _price_scale
             sc['Volume'] = full['Volume'].astype(float)
-            sc = sc.dropna(subset=['Close'])
+            sc = _ts.clean_glitches(sc.dropna(subset=['Close']))
             try:
                 _info = tk.info or {}
             except Exception:

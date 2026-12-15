@@ -359,6 +359,18 @@ def _market_view(info: dict, price: float) -> dict:
     }
 
 
+def clean_glitches(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop history before the last impossible one-day jump (Yahoo pence/pound or share-basis glitches,
+    common in old LSE data) so drawdowns and long-term stats aren't distorted."""
+    if df is None or len(df) < 3:
+        return df
+    r = df["Close"].pct_change()
+    bad = (r > 3.0) | (r < -0.75)
+    if bad.any():
+        df = df.loc[bad[bad].index[-1]:].iloc[1:]
+    return df
+
+
 # ── public ───────────────────────────────────────────────────────────────────────
 def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None, earnings_date=None) -> dict:
     """full: adjusted daily OHLCV (already in pounds for LSE), tz-naive DatetimeIndex."""
