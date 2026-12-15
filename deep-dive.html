@@ -378,6 +378,23 @@ a{color:var(--gold);text-decoration:none}
 .ts-tbl th:first-child,.ts-tbl td:first-child{text-align:left}
 .ts-tbl td{padding:5px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,0.04)}
 .ts-pos{color:var(--green)}.ts-neg{color:var(--red)}
+.kl-tbl{min-width:640px}
+.kl-tbl th{white-space:nowrap}
+.kl-tbl td{padding:9px 8px;vertical-align:middle}
+.kl-row.R td:first-child{box-shadow:inset 3px 0 0 rgba(239,68,68,.7)}
+.kl-row.S td:first-child{box-shadow:inset 3px 0 0 rgba(16,185,129,.7)}
+.kl-row.kl-ma td{background:rgba(56,189,248,0.03)}
+.kl-row:hover td{background:rgba(255,255,255,0.025)}
+.kl-pill{display:inline-block;font-size:0.62rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.kl-pill.R{color:#fca5a5;background:rgba(239,68,68,.12)}
+.kl-pill.S{color:#6ee7b7;background:rgba(16,185,129,.12)}
+.kl-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.kl-dash{color:var(--muted);margin:0 4px}
+.kl-date{color:var(--dim);font-size:0.7rem}
+.kl-what{text-align:left!important;font-size:0.74rem;color:var(--dim)}
+.kl-what b{color:var(--text)}
+.kl-str{display:inline-block;font-size:0.62rem;font-weight:800;border:1px solid;border-radius:8px;padding:1px 7px;margin-right:4px;white-space:nowrap}
+.kl-sub{font-size:0.64rem;color:var(--muted);margin-top:2px}
 .ts-matrix{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;font-size:0.66rem;margin:6px 0 10px;max-width:420px}
 .ts-matrix div{padding:6px 8px;border-radius:6px;text-align:center;color:var(--muted);background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04)}
 .ts-matrix .hd{background:none;border:none;font-weight:700;color:var(--dim)}
@@ -4191,19 +4208,21 @@ function _pcZonesTable() {
     if (z.broke_up || z.broke_down) parts.push(`broken through ${(z.broke_up || 0) + (z.broke_down || 0)}×`);
     const brokes = (z.broke_up || 0) + (z.broke_down || 0), seen = (z.held || 0) + (z.rejected || 0) + brokes;
     const sl = z.strength_label || '—', scol = sl === 'Strong' ? 'var(--green)' : sl === 'Moderate' ? 'var(--gold)' : 'var(--muted)';
-    return `<tr><td><span style="color:${kind === 'R' ? 'var(--red)' : 'var(--green)'};font-weight:700">${kind === 'R' ? 'Resistance' : 'Support'}</span></td>
-      <td>${fp(z.low)} – ${fp(z.high)}</td><td>${dist != null ? _tsN(dist) : '—'}</td>
-      <td style="text-align:left"><b style="color:${scol}">${sl} level</b> — price reacted on ${(z.held || 0) + (z.rejected || 0)} of ${seen} visits<div style="font-size:0.64rem;color:var(--muted)">${parts.join(' · ')}</div></td><td>${_tsD(z.last)}</td></tr>`;
+    return `<tr class="kl-row ${kind}"><td><span class="kl-pill ${kind}">${kind === 'R' ? 'Resistance' : 'Support'}</span></td>
+      <td class="kl-num"><b>${fp(z.low)}</b><span class="kl-dash">–</span><b>${fp(z.high)}</b></td><td class="kl-num ${dist >= 0 ? 'ts-neg' : 'ts-pos'}">${dist != null ? _tsN(dist) : '—'}</td>
+      <td class="kl-what"><span class="kl-str" style="color:${scol};border-color:${scol}">${sl}</span> reacted on <b>${(z.held || 0) + (z.rejected || 0)} of ${seen}</b> visits<div class="kl-sub">${parts.join(' · ')}</div></td><td class="kl-num kl-date">${_tsD(z.last)}</td></tr>`;
   };
   const ma = _pc.mas || {};
   const maRow = (lbl, v) => {
     if (v == null || !last) return '';
     const above = v > last;
-    return `<tr><td><span style="color:${above ? 'var(--red)' : 'var(--green)'};font-weight:700">${above ? 'Resistance' : 'Support'}</span></td>
-      <td>${fp(v)}</td><td>${_tsN((v / last - 1) * 100)}</td><td style="text-align:left">${lbl} — a <i>moving</i> level that changes every day; widely watched by investors</td><td>today</td></tr>`;
+    const k = above ? 'R' : 'S';
+    return `<tr class="kl-row ${k} kl-ma"><td><span class="kl-pill ${k}">${above ? 'Resistance' : 'Support'}</span></td>
+      <td class="kl-num"><b>${fp(v)}</b></td><td class="kl-num ${above ? 'ts-neg' : 'ts-pos'}">${_tsN((v / last - 1) * 100)}</td>
+      <td class="kl-what"><span class="kl-str" style="color:var(--blue);border-color:var(--blue)">${lbl}</span> moving average<div class="kl-sub">changes every day · widely watched by investors</div></td><td class="kl-num kl-date">today</td></tr>`;
   };
   el.innerHTML = `<div class="pc-sublbl" style="margin-top:10px">Key price levels — <span style="color:var(--red)">red = resistance (above today's price)</span> · <span style="color:var(--green)">green = support (below today's price)</span> · the chart shows the nearest of each as a faint dashed line</div>
-    <div style="overflow-x:auto"><table class="ts-tbl" style="min-width:560px"><tr><th>Type</th><th>Price</th><th>From today</th><th style="text-align:left">What it is · how price reacted there (last 3 years)</th><th>Last visited</th></tr>
+    <div style="overflow-x:auto"><table class="ts-tbl kl-tbl"><tr><th>Type</th><th>Price</th><th>From today</th><th style="text-align:left">Strength · how price reacted (last 3 years)</th><th>Last visited</th></tr>
     ${[...(lv.resistance || []).map(z => [z.price, row(z, 'R')]), ...(lv.support || []).map(z => [z.price, row(z, 'S')]),
        [ma.ma200, maRow('200-day average', ma.ma200)], [ma.ma50, maRow('50-day average', ma.ma50)]]
       .filter(x => x[0] != null && x[1]).sort((a, b) => b[0] - a[0]).map(x => x[1]).join('')}</table></div>
