@@ -385,6 +385,9 @@ a{color:var(--gold);text-decoration:none}
 .ts-bar div{height:100%}
 .ts-leg{display:flex;gap:12px;flex-wrap:wrap;font-size:0.68rem;color:var(--dim)}
 .ts-leg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.ts-pt{border-top:1px solid rgba(255,255,255,0.05);padding-top:10px;margin-top:10px}
+.ts-pth{font-size:0.72rem;font-weight:700;color:var(--text)}
+.ts-ul{margin:6px 0 0 18px;font-size:0.76rem;color:var(--dim);line-height:1.65}
 .ts-checks{margin-top:6px;font-size:0.72rem}
 .ts-checks div{padding:2px 0;color:var(--dim)}
 .ts-flag{background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.3);border-radius:8px;padding:8px 10px;font-size:0.74rem;color:var(--gold);margin-top:8px}
@@ -3904,7 +3907,7 @@ function renderTechnical(d) {
     <div class="pc-main" id="pcMain"></div>
     <div class="pc-sublbl" id="pcRsiLbl">RSI (14)</div><div class="pc-sub" id="pcRsi"></div>
     <div class="pc-sublbl" id="pcMacdLbl">MACD (12 · 26 · 9)</div><div class="pc-sub" id="pcMacd"></div>
-    <div class="pc-src">Daily = last ~5 years of daily candles; Weekly = full history. Scroll is the page; drag the chart to pan, pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
+    <div class="pc-src"><b style="color:var(--dim)">Support / Resistance</b> = price zones where the stock repeatedly turned around over the past year (support below the price, resistance above). "Tests" = how many turning points fell in that zone — more tests usually means buyers or sellers have defended it more often. Only zones tested at least twice are shown.<br>Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
   </div>`;
 
   // ── Stock Story cards ──
@@ -3923,11 +3926,10 @@ function renderTechnical(d) {
     </div>
     <div class="tech-card">
       <div class="tech-card-title">Key Levels</div>
-      <div class="tech-stat"><span class="tech-stat-label" style="color:var(--green)">Support 1 (MA50)</span><span class="tech-stat-val">${fmt(kl.support1)}</span></div>
-      <div class="tech-stat"><span class="tech-stat-label" style="color:var(--green)">Support 2 (MA200)</span><span class="tech-stat-val">${fmt(kl.support2)}</span></div>
-      <div class="tech-stat"><span class="tech-stat-label" style="color:var(--green)">Support 3 (3M low)</span><span class="tech-stat-val">${fmt(kl.support3)}</span></div>
-      <div class="tech-stat"><span class="tech-stat-label" style="color:var(--red)">Resistance 1 (3M high)</span><span class="tech-stat-val">${fmt(kl.resistance1)}</span></div>
-      <div class="tech-stat"><span class="tech-stat-label" style="color:var(--red)">Resistance 2 (52W high)</span><span class="tech-stat-val">${fmt(kl.resistance2)}</span></div>
+      ${[['50-day average', kl.support1], ['200-day average', kl.support2], ['3-month low', kl.support3], ['3-month high', kl.resistance1], ['52-week high', kl.resistance2]].map(([lbl, v]) => {
+        const above = v != null && curr != null && v > curr;
+        return `<div class="tech-stat"><span class="tech-stat-label" style="color:${above ? 'var(--red)' : 'var(--green)'}">${lbl} — ${above ? 'acts as resistance (above price)' : 'acts as support (below price)'}</span><span class="tech-stat-val">${fmt(v)}</span></div>`;
+      }).join('')}
       <div class="tech-stat"><span class="tech-stat-label">Volume vs 20d avg</span><span class="tech-stat-val" style="color:${volCol}">${vol.ratio != null ? vol.ratio + '×' : '—'} — ${vol.signal || '—'}</span></div>
     </div>
   </div>`;
@@ -4029,18 +4031,25 @@ function _tsMatrixCard(st, cs) {
     </div>
     <div class="ts-verdict">${m.title || '—'}</div>
     <div class="ts-p">${m.text || ''}</div>`;
-  if (at && at.total_pct != null) {
+  const bar = () => {
+    if (!at || at.total_pct == null) return '';
     const parts = [['Market', at.market_pts, '#38bdf8'], ['Sector', at.sector_pts, '#818cf8'], ['Company-specific', at.company_pts, '#f5a623']].filter(p => p[1] != null);
     const tot = parts.reduce((s, p) => s + Math.abs(p[1]), 0) || 1;
-    h += `<div class="ts-p" style="margin-top:10px"><b>Where the last ~6 months' move came from:</b> the stock moved <b class="${_tsC(at.total_pct)}">${_tsN(at.total_pct)}</b>.
-        ${parts.map(p => `${p[0]} <b class="${_tsC(p[1])}">${_tsN(p[1], 1, ' pts')}</b>`).join(' · ')}</div>
-      <div class="ts-bar">${parts.map(p => `<div style="width:${Math.abs(p[1]) / tot * 100}%;background:${p[2]};opacity:${p[1] < 0 ? 0.45 : 1}"></div>`).join('')}</div>
-      <div class="ts-leg">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]}${p[1] < 0 ? ' (negative)' : ''}</span>`).join('')}</div>
-      <div class="ts-src">${at.note || ''} Market sensitivity (beta) ${at.beta_market ?? '—'}${at.beta_sector != null ? `, sector sensitivity ${at.beta_sector}` : ''}.</div>`;
+    return `<div class="ts-bar">${parts.map(p => `<div style="width:${Math.abs(p[1]) / tot * 100}%;background:${p[2]};opacity:${p[1] < 0 ? 0.55 : 1}"></div>`).join('')}</div>
+      <div class="ts-leg">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} <b class="${_tsC(p[1])}">${_tsN(p[1], 1, ' pts')}</b></span>`).join('')}</div>
+      <div class="ts-src">${at.note || ''}</div>`;
+  };
+  (m.points || []).forEach(p => {
+    h += `<div class="ts-pt"><div class="ts-pth">${p.h}</div><div class="ts-p" style="margin:2px 0 0">${p.t}</div>${p.h === 'Where the move came from' ? bar() : ''}</div>`;
+  });
+  if (!(m.points || []).length && at && at.total_pct != null) h += bar();
+  if ((m.checks_next || []).length) {
+    h += `<div class="ts-pt"><div class="ts-pth">What to check next in this Deep Dive</div>
+      <ul class="ts-ul">${m.checks_next.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
   }
   if (f.items && f.items.length) {
     h += `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:0.72rem;color:var(--gold)">Fundamental quick check — ${f.passed}/${f.available} passed (${fg})</summary>
-      <div class="ts-checks">${f.items.map(i => `<div>${i.pass === true ? '✅' : i.pass === false ? '❌' : '➖'} ${i.check}</div>`).join('')}</div>
+      <div class="ts-checks">${f.items.map(i => `<div>${i.pass === true ? '✅' : i.pass === false ? '❌' : '➖'} ${i.check}${i.value ? ` — <b>${i.value}</b>` : ''}</div>`).join('')}</div>
       <div class="ts-src">${f.note || ''}</div></details>`;
   }
   return h + `</div>`;
@@ -4102,8 +4111,8 @@ function _tsCards(st, cs) {
   h += `<div class="ts-card wide"><div class="ts-h">Entry context <span>where the price sits now, compared with its own history</span></div>
     ${sx.percentile != null ? `<div class="ts-p">The price is <b>${_tsN(sx.pct_vs_sma200)}</b> vs its 200-day average — a bigger gap than on <b>${sx.percentile}%</b> of trading days in its history (<b>${sx.label}</b>).</div>
     <div class="ts-p">On the <b>${sx.similar_days}</b> past days when the stock sat in a similar position, the price 3 months later was up in <b>${sx.similar_fwd3m_pos_pct ?? '—'}%</b> of cases (median <b class="${_tsC(sx.similar_fwd3m_median_pct)}">${_tsN(sx.similar_fwd3m_median_pct)}</b>). Across all days the figures were ${sx.all_fwd3m_pos_pct ?? '—'}% and ${_tsN(sx.all_fwd3m_median_pct)}. Overlapping days and one stock's history make this a rough guide, not a prediction.</div>` : '<div class="ts-p">Not enough history to compare.</div>'}
-    <div class="ts-row"><span>Nearest support (price clusters)</span><span>${sup ? `${_tsPx(sup.price, cs)} (${dist(sup.price)} · ${sup.touches} touches)` : '—'}</span></div>
-    <div class="ts-row"><span>Nearest resistance</span><span>${res ? `${_tsPx(res.price, cs)} (${dist(res.price)} · ${res.touches} touches)` : '—'}</span></div>
+    <div class="ts-row"><span>Nearest support zone below</span><span>${sup ? `${_tsPx(sup.price, cs)} (${dist(sup.price)} away · tested ${sup.touches}×)` : 'None in the past year — price is near its 1-year low'}</span></div>
+    <div class="ts-row"><span>Nearest resistance zone above</span><span>${res ? `${_tsPx(res.price, cs)} (${dist(res.price)} away · tested ${res.touches}×)` : 'None in the past year — price is near its 1-year high'}</span></div>
     <div class="ts-row"><span>52-week range</span><span>${_tsPx(lv.low_52w, cs)} – ${_tsPx(lv.high_52w, cs)}</span></div>
     <div class="ts-row"><span>Typical daily range (ATR 14)</span><span>${lv.atr != null ? _tsPx(lv.atr, cs) + ` (${lv.atr_pct}% of price)` : '—'}</span></div>
     ${earn}
@@ -4195,8 +4204,8 @@ function _pcDraw() {
   if (_pc.ov.bb) { const m = _pcSMA(closes, 20), sd = _pcSTD(closes, 20); L('rgba(148,163,184,0.7)', m.map((x, i) => x + 2 * sd[i]), 1, 2); L('rgba(148,163,184,0.7)', m.map((x, i) => x - 2 * sd[i]), 1, 2); }
   if (_pc.ov.lv && _pc.levels) {
     const lv = _pc.levels, DS = LW.LineStyle.Dashed;
-    (lv.support || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(16,185,129,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Support ×${s.touches}` }));
-    (lv.resistance || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(239,68,68,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Resistance ×${s.touches}` }));
+    (lv.support || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(16,185,129,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Support · ${s.touches} tests` }));
+    (lv.resistance || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(239,68,68,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Resistance · ${s.touches} tests` }));
     if (lv.high_52w) cs.createPriceLine({ price: lv.high_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w high' });
     if (lv.low_52w) cs.createPriceLine({ price: lv.low_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w low' });
   }

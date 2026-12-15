@@ -197,14 +197,18 @@ def _levels(df: pd.DataFrame) -> dict:
         if l[i] == l[i - w:i + w + 1].min():
             piv.append(float(l[i]))
     piv.sort()
+    price = float(c[-1])
+    # Zone half-width: half a typical day's range, capped at 2.5% of price, measured from the
+    # zone's average (not its last member) so zones can't "chain" into one wide band.
+    band = min(0.5 * atr, 0.025 * price) if atr > 0 else 0.01 * price
     clusters = []
     for p in piv:
-        if clusters and atr > 0 and p - clusters[-1][-1] <= atr:
+        if clusters and abs(p - float(np.mean(clusters[-1]))) <= band:
             clusters[-1].append(p)
         else:
             clusters.append([p])
-    lv = [(float(np.mean(cl)), len(cl)) for cl in clusters]
-    price = float(c[-1])
+    # a level needs at least 2 turning points (tests) to count
+    lv = [(float(np.mean(cl)), len(cl)) for cl in clusters if len(cl) >= 2]
     sup = sorted([x for x in lv if x[0] < price], key=lambda x: -x[0])[:3]
     res = sorted([x for x in lv if x[0] > price], key=lambda x: x[0])[:3]
     last = df.iloc[-252:]
@@ -292,28 +296,42 @@ def _attribution(c: pd.Series, idx: pd.Series, sec: pd.Series, days=126) -> dict
 
 
 # ── fundamentals vs price ────────────────────────────────────────────────────────
+def _fmt_big(v, cur):
+    sym = {"USD": "$", "GBP": "£", "EUR": "€"}.get((cur or "").upper(), "")
+    a, s = abs(v), "-" if v < 0 else ""
+    for d, u in ((1e12, "tn"), (1e9, "bn"), (1e6, "m")):
+        if a >= d:
+            return f"{s}{sym}{a / d:.1f}{u}"
+    return f"{s}{sym}{a:,.0f}"
+
+
 def _fund_check(info: dict) -> dict:
     g = lambda k: info.get(k)
+    cur = info.get("financialCurrency") or info.get("currency")
+    pct = lambda v: f"{v * 100:.1f}%"
+    pctg = lambda v: f"{v * 100:+.1f}%"
     checks = [
-        ("Operating margin above 10%", g("operatingMargins"), lambda v: v > 0.10),
-        ("Return on equity above 12%", g("returnOnEquity"), lambda v: v > 0.12),
-        ("Positive free cash flow", g("freeCashflow"), lambda v: v > 0),
-        ("Revenue growing (latest quarter, year on year)", g("revenueGrowth"), lambda v: v > 0),
-        ("Earnings growing (latest quarter, year on year)", g("earningsGrowth"), lambda v: v > 0),
-        ("Debt below 1× equity", g("debtToEquity"), lambda v: v < 100),
-        ("Current ratio above 1", g("currentRatio"), lambda v: v > 1),
-        ("Profitable (net margin above 0)", g("profitMargins"), lambda v: v > 0),
+        ("Operating margin above 10%", "operating margin", g("operatingMargins"), lambda v: v > 0.10, pct),
+        ("Return on equity above 12%", "return on equity", g("returnOnEquity"), lambda v: v > 0.12, pct),
+        ("Positive free cash flow", "free cash flow", g("freeCashflow"), lambda v: v > 0, lambda v: _fmt_big(v, cur)),
+        ("Revenue growing (latest quarter, year on year)", "revenue growth", g("revenueGrowth"), lambda v: v > 0, pctg),
+        ("Earnings growing (latest quarter, year on year)", "earnings growth", g("earningsGrowth"), lambda v: v > 0, pctg),
+        ("Debt below 1× equity", "debt/equity", g("debtToEquity"), lambda v: v < 100, lambda v: f"{v / 100:.2f}×"),
+        ("Current ratio above 1", "current ratio", g("currentRatio"), lambda v: v > 1, lambda v: f"{v:.2f}"),
+        ("Profitable (net margin above 0)", "net margin", g("profitMargins"), lambda v: v > 0, pct),
     ]
     items, passed, avail = [], 0, 0
-    for name, val, fn in checks:
+    for name, label, val, fn, fmt in checks:
         if val is None:
-            items.append({"check": name, "pass": None}); continue
+            items.append({"check": name, "label": label, "pass": None, "value": None}); continue
         try:
-            ok = bool(fn(float(val)))
+            v = float(val)
+            ok = bool(fn(v))
+            shown = fmt(v)
         except Exception:
-            items.append({"check": name, "pass": None}); continue
+            items.append({"check": name, "label": label, "pass": None, "value": None}); continue
         avail += 1; passed += ok
-        items.append({"check": name, "pass": ok})
+        items.append({"check": name, "label": label, "pass": ok, "value": shown})
     if avail < 5:
         grade = "insufficient"
     else:
@@ -359,6 +377,100 @@ def _market_view(info: dict, price: float) -> dict:
     }
 
 
+_NEXT = {
+    "disagreement": [
+        "Catalysts — is there news (guidance cut, regulation, competition, a lost customer) behind the company-specific part of the fall?",
+        "Business Analysis — are margins or growth starting to turn in the latest quarter, or in management's guidance?",
+        "Valuation — after the fall, is the price below the DCF value, or was the stock previously priced for perfection?",
+        "Entry context (below) — how stretched is the price versus its own trend, and what happened in similar past positions?",
+    ],
+    "running_ahead": [
+        "Catalysts — what story is driving the rise (turnaround, new product, takeover talk)?",
+        "Business Analysis — is there early evidence for that story in the latest numbers or guidance?",
+        "Risk & Position Sizing — how far could it fall if the story disappoints (volatility, past drawdowns)?",
+        "The breakdown above — a rise driven mostly by the market or sector can reverse when that mood changes.",
+    ],
+    "aligned_positive": [
+        "Valuation — is the good news already in the price?",
+        "Entry context (below) — is the price stretched far above its trend?",
+        "Catalysts — upcoming events (results date) that could change the picture.",
+    ],
+    "aligned_negative": [
+        "Business Analysis — any sign the numbers are starting to improve?",
+        "Catalysts — is there a credible turnaround trigger?",
+        "Risk profile (below) — past drawdowns and how long recoveries took.",
+    ],
+    "neutral": [
+        "Trend across timeframes (below) — which way is the weekly stage leaning?",
+        "Business Analysis and Valuation for the deciding view.",
+    ],
+}
+
+
+def _narrative(fund: dict, trend: dict, rel: dict, attr: dict, info: dict, idx_name: str, key: str) -> list:
+    pts = []
+    # 1 · the business on reported numbers
+    if fund.get("grade") != "insufficient":
+        good = [i for i in fund["items"] if i["pass"] is True]
+        bad = [i for i in fund["items"] if i["pass"] is False]
+        t = f"{fund['passed']} of {fund['available']} quick checks pass"
+        if good:
+            t += " — " + ", ".join(f"{i['label']} {i['value']}" for i in good[:5])
+        if bad:
+            t += ". Weak spots: " + ", ".join(f"{i['label']} {i['value']}" for i in bad[:3])
+        pts.append({"h": "The business, on its latest reported numbers", "t": t + "."})
+
+    # 2 · what the price is doing
+    r6 = next((r for r in rel.get("returns", []) if r["period"] == "6M"), None)
+    if r6 and r6.get("stock") is not None:
+        s = r6["stock"]
+        t = f"Over the last 6 months the share price {'rose' if s >= 0 else 'fell'} {abs(s):.0f}%"
+        if r6.get("index") is not None:
+            t += f", against {r6['index']:+.0f}% for the {idx_name}"
+        if r6.get("sector") is not None:
+            t += f" and {r6['sector']:+.0f}% for its sector"
+        t += f". The daily trend is {(trend.get('daily') or '—').lower()}"
+        if trend.get("weekly_note"):
+            t += f" and on the weekly chart it is {trend['weekly_note'][0].lower() + trend['weekly_note'][1:]}"
+        pts.append({"h": "What the price is doing", "t": t + "."})
+
+    # 3 · where the move came from
+    if attr and attr.get("total_pct") is not None:
+        parts = {"market": attr.get("market_pts"), "sector": attr.get("sector_pts"), "company": attr.get("company_pts")}
+        parts = {k: v for k, v in parts.items() if v is not None}
+        dom = max(parts, key=lambda k: abs(parts[k])) if parts else None
+        t = (f"Splitting the {attr['total_pct']:+.0f}% move: about {parts.get('market', 0):+.0f} points came with the overall market "
+             f"(this stock has typically moved about {attr.get('beta_market') or 0:.1f}× the market)")
+        if "sector" in parts:
+            t += f", {parts['sector']:+.0f} points from its sector beyond the market"
+        t += f", and {parts.get('company', 0):+.0f} points were specific to the company. "
+        t += {"company": "The largest share is company-specific — investors are re-pricing this business itself, not just its industry. The cause usually sits in recent news, guidance or results.",
+              "sector": "The largest share came from its sector — the whole industry is being re-priced and this company is moving with it.",
+              "market": "The largest share came with the overall market — broad market mood, more than the company itself, is driving the price."}.get(dom, "")
+        pts.append({"h": "Where the move came from", "t": t})
+
+    # 4 · how the market is pricing the future
+    tpe, fpe = info.get("trailingPE"), info.get("forwardPE")
+    bits = []
+    try:
+        if tpe and fpe and tpe > 0 and fpe > 0:
+            if fpe > tpe * 1.1:
+                bits.append(f"The forward P/E ({fpe:.0f}) is higher than the trailing P/E ({tpe:.0f}), which means analysts expect earnings over the next year to be lower than the last 12 months — the market may be looking past today's strong numbers")
+            elif fpe < tpe * 0.9:
+                bits.append(f"The forward P/E ({fpe:.0f}) is below the trailing P/E ({tpe:.0f}), which means analysts still expect earnings to grow")
+            else:
+                bits.append(f"Forward and trailing P/E are similar ({fpe:.0f} vs {tpe:.0f}): analysts expect earnings to be broadly flat")
+    except Exception:
+        pass
+    sp = info.get("shortPercentOfFloat")
+    if sp and sp > 0.05:
+        bits.append(f"{sp * 100:.0f}% of the tradable shares are sold short — a meaningful group of investors is positioned for further falls")
+    if bits:
+        pts.append({"h": "How the market is pricing the future",
+                    "t": ". ".join(bits) + ". Reported numbers look backwards; prices look forwards — a gap between them usually means the market expects the numbers to change."})
+    return pts
+
+
 def clean_glitches(df: pd.DataFrame) -> pd.DataFrame:
     """Drop history before the last impossible one-day jump (Yahoo pence/pound or share-basis glitches,
     common in old LSE data) so drawdowns and long-term stats aren't distorted."""
@@ -389,6 +501,14 @@ def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None,
     trend = _trend(c)
     fund = _fund_check(info or {})
     rel = _relative(c, idx, sec, (mom_quantiles or {}).get("uk" if uk else "us"))
+    attr = _attribution(c, idx, sec)
+    matrix = _matrix(fund["grade"], trend["overall"])
+    try:
+        matrix["points"] = _narrative(fund, trend, rel, attr, info or {}, "FTSE 100" if uk else "S&P 500", matrix["key"])
+    except Exception as e:
+        matrix["points"] = []
+        print(f"[TECH STORY] narrative {ticker}: {e}", flush=True)
+    matrix["checks_next"] = _NEXT.get(matrix["key"], [])
     story = {
         "as_of": full.index[-1].strftime("%Y-%m-%d"),
         "history_start": full.index[0].strftime("%Y-%m-%d"),
@@ -400,9 +520,9 @@ def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None,
         "stretch": _stretch(c),
         "levels": _levels(full),
         "volume": _volume(full),
-        "attribution": _attribution(c, idx, sec),
+        "attribution": attr,
         "fundamentals": fund,
-        "matrix": _matrix(fund["grade"], trend["overall"]),
+        "matrix": matrix,
         "market_view": _market_view(info or {}, price),
         "earnings_date": earnings_date,
         "sources": "Yahoo Finance daily prices (split/dividend adjusted, ~15 min delayed) and company data; "
