@@ -355,7 +355,9 @@ a{color:var(--gold);text-decoration:none}
 .pc-chip.on{color:var(--text);border-color:rgba(245,166,35,.45)}
 .pc-legend{font-size:0.68rem;color:var(--dim);min-height:18px;margin-bottom:4px;font-variant-numeric:tabular-nums}
 .pc-legend b{color:var(--text);font-weight:600}
-.pc-main{height:380px;width:100%}
+.pc-main{height:380px;width:100%;position:relative}
+.pd-canvas{position:absolute;left:0;top:0;z-index:4;pointer-events:none}
+.pd-canvas.active{pointer-events:auto;touch-action:none;cursor:crosshair}
 .pc-sub{height:110px;width:100%;margin-top:6px}
 .pc-sublbl{font-size:0.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:6px}
 .pc-src{font-size:0.6rem;color:var(--muted);margin-top:6px}
@@ -3903,6 +3905,19 @@ function renderTechnical(d) {
       <div class="pc-grp" id="pcRange">${['3M','6M','1Y','3Y','5Y','All'].map(r=>`<button class="pc-btn ${r==='1Y'?'on':''}" data-v="${r}" onclick="_pcSet('range','${r}')">${r}</button>`).join('')}</div>
       <div id="pcChips" style="display:flex;gap:5px;flex-wrap:wrap"></div>
     </div>
+    <div class="pc-bar" id="pcDrawBar">
+      <span class="pc-sublbl" style="margin:0 4px 0 0">Draw</span>
+      <div class="pc-grp">
+        <button class="pc-btn on" data-tool="none" title="Pan / zoom the chart" onclick="_pdTool('none')">✋ Pan</button>
+        <button class="pc-btn" data-tool="pen" title="Freehand — works with a mouse, finger or pen" onclick="_pdTool('pen')">✏️ Pen</button>
+        <button class="pc-btn" data-tool="line" title="Trend line — press, drag, release" onclick="_pdTool('line')">╱ Line</button>
+        <button class="pc-btn" data-tool="hline" title="Horizontal level — tap a price" onclick="_pdTool('hline')">― Level</button>
+        <button class="pc-btn" data-tool="erase" title="Eraser — tap a drawing to delete it" onclick="_pdTool('erase')">⌫ Erase</button>
+      </div>
+      <div class="pc-grp" id="pdColors">${['#f5a623','#38bdf8','#f1f5f9','#ef4444'].map((c,i)=>`<button class="pc-btn ${i===0?'on':''}" data-col="${c}" onclick="_pdColor('${c}')" title="Colour"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c}"></span></button>`).join('')}</div>
+      <button class="pc-chip" onclick="_pdClear()" title="Delete all drawings for this stock and view">🗑 Clear</button>
+      <span style="font-size:0.6rem;color:var(--muted)">Drawings are saved in this browser for this stock.</span>
+    </div>
     <div class="pc-legend" id="pcLegend"></div>
     <div class="pc-main" id="pcMain"></div>
     <div class="pc-sublbl" id="pcRsiLbl">RSI (14)</div><div class="pc-sub" id="pcRsi"></div>
@@ -3915,7 +3930,7 @@ function renderTechnical(d) {
   if (st) { st._price = curr; html += _tsCards(st, cs); }
 
   // ── Stats grid ──
-  html += `<div class="tech-grid">
+  html += `<div class="tech-grid" style="grid-template-columns:1fr">
     <div class="tech-card">
       <div class="tech-card-title">Momentum</div>
       <div class="tech-stat"><span class="tech-stat-label">RSI (14)</span><span class="tech-stat-val" style="color:${rsiCol}">${fmtN(mom.rsi)} — ${mom.rsi_signal || '—'}</span></div>
@@ -3924,16 +3939,9 @@ function renderTechnical(d) {
       <div class="tech-stat"><span class="tech-stat-label">Histogram</span><span class="tech-stat-val" style="color:${(mom.macd_hist||0)>0?'var(--green)':'var(--red)'}">${fmtN(mom.macd_hist)}</span></div>
       <div class="tech-stat"><span class="tech-stat-label">Crossover</span><span class="tech-stat-val" style="color:${macdCol}">${mom.macd_crossover || '—'}</span></div>
       <div class="tech-stat"><span class="tech-stat-label">Bollinger</span><span class="tech-stat-val">${tr.bb_signal || '—'}</span></div>
+      <div class="tech-stat"><span class="tech-stat-label">Volume today vs 20-day avg</span><span class="tech-stat-val" style="color:${volCol}">${vol.ratio != null ? vol.ratio + '×' : '—'} — ${vol.signal || '—'}</span></div>
     </div>
-    <div class="tech-card">
-      <div class="tech-card-title">Key Levels</div>
-      ${[['50-day average', kl.support1], ['200-day average', kl.support2], ['3-month low', kl.support3], ['3-month high', kl.resistance1], ['52-week high', kl.resistance2]].map(([lbl, v]) => {
-        const above = v != null && curr != null && v > curr;
-        return `<div class="tech-stat"><span class="tech-stat-label" style="color:${above ? 'var(--red)' : 'var(--green)'}">${lbl} — ${above ? 'acts as resistance (above price)' : 'acts as support (below price)'}</span><span class="tech-stat-val">${fmt(v)}</span></div>`;
-      }).join('')}
-      <div class="tech-stat"><span class="tech-stat-label">Volume vs 20d avg</span><span class="tech-stat-val" style="color:${volCol}">${vol.ratio != null ? vol.ratio + '×' : '—'} — ${vol.signal || '—'}</span></div>
-    </div>
-  </div>`;
+  </div>`;   /* Key levels now live in one place: the "Key price levels" table under the chart */
 
   // ── Options Dashboard ──
   if (!opt.error) {
@@ -4112,8 +4120,8 @@ function _tsCards(st, cs) {
   h += `<div class="ts-card wide"><div class="ts-h">Entry context <span>where the price sits now, compared with its own history</span></div>
     ${sx.percentile != null ? `<div class="ts-p">The price is <b>${_tsN(sx.pct_vs_sma200)}</b> vs its 200-day average — a bigger gap than on <b>${sx.percentile}%</b> of trading days in its history (<b>${sx.label}</b>).</div>
     <div class="ts-p">On the <b>${sx.similar_days}</b> past days when the stock sat in a similar position, the price 3 months later was up in <b>${sx.similar_fwd3m_pos_pct ?? '—'}%</b> of cases (median <b class="${_tsC(sx.similar_fwd3m_median_pct)}">${_tsN(sx.similar_fwd3m_median_pct)}</b>). Across all days the figures were ${sx.all_fwd3m_pos_pct ?? '—'}% and ${_tsN(sx.all_fwd3m_median_pct)}. Overlapping days and one stock's history make this a rough guide, not a prediction.</div>` : '<div class="ts-p">Not enough history to compare.</div>'}
-    <div class="ts-row"><span>Nearest support zone below</span><span>${sup ? `${_tsPx(sup.low, cs)}–${_tsPx(sup.high, cs)} (${dist(sup.price)} away · held ${sup.held}×, stopped rallies ${sup.rejected}×)` : 'None in the last 3 years — price is below every recent turning zone'}</span></div>
-    <div class="ts-row"><span>Nearest resistance zone above</span><span>${res ? `${_tsPx(res.low, cs)}–${_tsPx(res.high, cs)} (${dist(res.price)} away · held ${res.held}×, stopped rallies ${res.rejected}×)` : 'None in the last 3 years — price is above every recent turning zone'}</span></div>
+    <div class="ts-row"><span>Nearest support zone below</span><span>${sup ? `${_tsPx(sup.low, cs)}–${_tsPx(sup.high, cs)} (${dist(sup.price)} away · ${sup.strength_label || ''} level)` : 'None in the last 3 years — price is below every recent turning zone'}</span></div>
+    <div class="ts-row"><span>Nearest resistance zone above</span><span>${res ? `${_tsPx(res.low, cs)}–${_tsPx(res.high, cs)} (${dist(res.price)} away · ${res.strength_label || ''} level)` : 'None in the last 3 years — price is above every recent turning zone'}</span></div>
     <div class="ts-row"><span>52-week range</span><span>${_tsPx(lv.low_52w, cs)} – ${_tsPx(lv.high_52w, cs)}</span></div>
     <div class="ts-row"><span>Typical daily range (ATR 14)</span><span>${lv.atr != null ? _tsPx(lv.atr, cs) + ` (${lv.atr_pct}% of price)` : '—'}</span></div>
     ${earn}
@@ -4128,7 +4136,9 @@ const _pc = { interval: 'daily', range: '1Y', ov: { fast: true, slow: true, ema:
 const _PC_OV = [
   { k: 'fast', d: 'SMA 50', w: 'SMA 10w', col: '#38bdf8' }, { k: 'slow', d: 'SMA 200', w: 'SMA 40w', col: '#f472b6' },
   { k: 'ema', d: 'EMA 21', w: 'SMA 30w', col: '#facc15' }, { k: 'bb', d: 'Bollinger 20', w: 'Bollinger 20', col: '#94a3b8' },
-  { k: 'lv', d: 'Support / Resistance', w: 'Support / Resistance', col: '#10b981' }];
+  { k: 'lv', d: 'Support / Resistance', w: 'Support / Resistance', col: '#10b981' },
+  { k: 'ev', d: 'Earnings & big gaps', w: 'Earnings & big gaps', col: '#f5a623' }];
+_pc.ov.ev = true;
 
 function _pcSMA(a, n) { const o = Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
 function _pcEMA(a, n) { const o = []; const k = 2 / (n + 1); let p = a[0]; for (let i = 0; i < a.length; i++) { p = i ? a[i] * k + p * (1 - k) : a[0]; o.push(p); } return o; }
@@ -4176,11 +4186,14 @@ function _pcZonesTable() {
   const row = (z, kind) => {
     const dist = last ? ((z.price / last - 1) * 100) : null;
     const parts = [];
-    if (z.held) parts.push(`held as support <b>${z.held}×</b>`);
-    if (z.rejected) parts.push(`stopped a rally <b>${z.rejected}×</b>`);
-    if (z.broke_up || z.broke_down) parts.push(`broken through <b>${(z.broke_up || 0) + (z.broke_down || 0)}×</b>`);
+    if (z.held) parts.push(`held as support ${z.held}×`);
+    if (z.rejected) parts.push(`stopped a rally ${z.rejected}×`);
+    if (z.broke_up || z.broke_down) parts.push(`broken through ${(z.broke_up || 0) + (z.broke_down || 0)}×`);
+    const brokes = (z.broke_up || 0) + (z.broke_down || 0), seen = (z.held || 0) + (z.rejected || 0) + brokes;
+    const sl = z.strength_label || '—', scol = sl === 'Strong' ? 'var(--green)' : sl === 'Moderate' ? 'var(--gold)' : 'var(--muted)';
     return `<tr><td><span style="color:${kind === 'R' ? 'var(--red)' : 'var(--green)'};font-weight:700">${kind === 'R' ? 'Resistance' : 'Support'}</span></td>
-      <td>${fp(z.low)} – ${fp(z.high)}</td><td>${dist != null ? _tsN(dist) : '—'}</td><td style="text-align:left">${parts.join(' · ') || '—'}</td><td>${_tsD(z.last)}</td></tr>`;
+      <td>${fp(z.low)} – ${fp(z.high)}</td><td>${dist != null ? _tsN(dist) : '—'}</td>
+      <td style="text-align:left"><b style="color:${scol}">${sl} level</b> — price reacted on ${(z.held || 0) + (z.rejected || 0)} of ${seen} visits<div style="font-size:0.64rem;color:var(--muted)">${parts.join(' · ')}</div></td><td>${_tsD(z.last)}</td></tr>`;
   };
   const ma = _pc.mas || {};
   const maRow = (lbl, v) => {
@@ -4189,18 +4202,19 @@ function _pcZonesTable() {
     return `<tr><td><span style="color:${above ? 'var(--red)' : 'var(--green)'};font-weight:700">${above ? 'Resistance' : 'Support'}</span></td>
       <td>${fp(v)}</td><td>${_tsN((v / last - 1) * 100)}</td><td style="text-align:left">${lbl} — a <i>moving</i> level that changes every day; widely watched by investors</td><td>today</td></tr>`;
   };
-  el.innerHTML = `<div class="pc-sublbl" style="margin-top:10px">Key price levels (dashed lines on the chart = price zones)</div>
+  el.innerHTML = `<div class="pc-sublbl" style="margin-top:10px">Key price levels — <span style="color:var(--red)">red = resistance (above today's price)</span> · <span style="color:var(--green)">green = support (below today's price)</span> · the chart shows the nearest of each as a faint dashed line</div>
     <div style="overflow-x:auto"><table class="ts-tbl" style="min-width:560px"><tr><th>Type</th><th>Price</th><th>From today</th><th style="text-align:left">What it is · how price reacted there (last 3 years)</th><th>Last visited</th></tr>
     ${[...(lv.resistance || []).map(z => [z.price, row(z, 'R')]), ...(lv.support || []).map(z => [z.price, row(z, 'S')]),
        [ma.ma200, maRow('200-day average', ma.ma200)], [ma.ma50, maRow('50-day average', ma.ma50)]]
       .filter(x => x[0] != null && x[1]).sort((a, b) => b[0] - a[0]).map(x => x[1]).join('')}</table></div>
-    <div class="pc-src">A zone is a price band where the stock has repeatedly turned around. Each separate visit is judged by where the price was a week before and a week after: <b>held as support</b> = came down and bounced back up; <b>stopped a rally</b> = rose into it and fell back; <b>broken through</b> = passed straight through. Resistance = zone above today's price, support = below. Past reactions don't guarantee future ones.</div>`;
+    <div class="pc-src">A zone is a price band where the stock has repeatedly turned around (last 3 years). Each separate visit is judged by where the price was a week before and a week after: it either bounced off the zone (<i>held as support</i> / <i>stopped a rally</i>) or passed through it. <b>Strong</b> = the price reacted on 70%+ of visits · <b>Moderate</b> = 50–70% · <b>Weak</b> = broken through more often than not. Past reactions don't guarantee future ones.</div>`;
 }
 function _buildProChart(d) {
   if (!window.LightweightCharts || !document.getElementById('pcMain')) return;
   _pc.data = _pcData(d);
   _pc.levels = d.story && !d.story.error ? d.story.levels : null;
   _pc.mas = { ma50: d.trend?.ma50, ma200: d.trend?.ma200 };
+  _pc.events = d.story && !d.story.error ? (d.story.events || []) : [];
   const cur = (_session.fundamentals?.data?.overview || {}).currency;
   _pc.cs = cur === 'GBP' ? '£' : cur === 'EUR' ? '€' : '$';
   _pcChips(); _pcDraw(); _pcZonesTable();
@@ -4236,10 +4250,37 @@ function _pcDraw() {
   if (_pc.ov.lv && _pc.levels) {
     const lv = _pc.levels, DS = LW.LineStyle.Dashed;
     // Lines only (no text boxes over the candles); details are in the zone table under the chart
-    (lv.support || []).forEach((s, i) => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(16,185,129,0.7)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: '' }));
-    (lv.resistance || []).forEach((s, i) => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(239,68,68,0.7)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: '' }));
-    if (lv.high_52w) cs.createPriceLine({ price: lv.high_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w high' });
-    if (lv.low_52w) cs.createPriceLine({ price: lv.low_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w low' });
+    // Only the nearest zone on each side is drawn, as a faint line with no axis tag (avoids clutter);
+    // the full list is in the "Key price levels" table under the chart.
+    const nearS = (lv.support || []).slice().sort((a, b) => b.price - a.price)[0];
+    const nearR = (lv.resistance || []).slice().sort((a, b) => a.price - b.price)[0];
+    if (nearS) cs.createPriceLine({ price: nearS.price, color: 'rgba(16,185,129,0.55)', lineWidth: 1, lineStyle: DS, axisLabelVisible: false, title: '' });
+    if (nearR) cs.createPriceLine({ price: nearR.price, color: 'rgba(239,68,68,0.55)', lineWidth: 1, lineStyle: DS, axisLabelVisible: false, title: '' });
+  }
+
+  // Event markers: past earnings (E) and the biggest opening gaps
+  if (_pc.ov.ev && (_pc.events || []).length) {
+    const times = bars.map(b => b.time);
+    const keyFor = ds => {
+      let k = ds;
+      if (W) { const dt = new Date(ds + 'T00:00:00Z'); dt.setUTCDate(dt.getUTCDate() + ((5 - dt.getUTCDay() + 7) % 7)); k = dt.toISOString().slice(0, 10); }
+      let lo = 0, hi = times.length - 1, ans = -1;        // first bar on/after the date
+      while (lo <= hi) { const m = (lo + hi) >> 1; if (times[m] >= k) { ans = m; hi = m - 1; } else lo = m + 1; }
+      return ans >= 0 ? times[ans] : null;
+    };
+    const mk = [], seen = new Set();
+    _pc.events.forEach(e => {
+      const t = keyFor(e.date); if (!t) return;
+      if (e.kind === 'earnings') {
+        if (seen.has(t + 'E')) return; seen.add(t + 'E');
+        mk.push({ time: t, position: 'belowBar', color: '#f5a623', shape: 'circle', text: 'E' });
+      } else {
+        const up = e.kind === 'gap_up';
+        mk.push({ time: t, position: up ? 'belowBar' : 'aboveBar', color: up ? '#10b981' : '#ef4444', shape: up ? 'arrowUp' : 'arrowDown', text: `${e.pct > 0 ? '+' : ''}${e.pct}%` });
+      }
+    });
+    mk.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
+    try { cs.setMarkers(mk); } catch (_) {}
   }
 
   const rsiC = LW.createChart(document.getElementById('pcRsi'), opts(false));
@@ -4277,10 +4318,127 @@ function _pcDraw() {
     legEl.innerHTML = `${_tsD(b.time)} · O <b>${fp(b.open)}</b> H <b>${fp(b.high)}</b> L <b>${fp(b.low)}</b> C <b>${fp(b.close)}</b> <span class="${ch >= 0 ? 'ts-pos' : 'ts-neg'}">${_tsN(ch, 2)}</span> · Vol <b>${(b.volume || 0).toLocaleString()}</b>${isFinite(rv[i]) ? ` · RSI <b>${rv[i].toFixed(1)}</b>` : ''}`;
   };
   setLeg(bars.length - 1);
+  // drawing layer
+  _pc.main = main; _pc.series = cs; _pc.bars = bars; _pc.barIdx = idx;
+  main.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(_pdRedraw));
+  _pdInit(); _pdLoad(); requestAnimationFrame(_pdRedraw);
   main.subscribeCrosshairMove(p => {
+    requestAnimationFrame(_pdRedraw);
     if (!p || !p.time) { setLeg(bars.length - 1); return; }
     const t = p.time, key = typeof t === 'string' ? t : (typeof t === 'object' ? `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}` : new Date(t * 1000).toISOString().slice(0, 10));
     const i = idx.get(key); if (i != null) setLeg(i);
+  });
+}
+
+// ════════════════════════════════════════════════════════════
+//  TECHNICAL · Drawing layer (pen / trend line / level / eraser)
+//  Works with mouse, touch and stylus (Pointer Events; pen pressure
+//  sets stroke width). Points are stored as (bar date + offset, price)
+//  so drawings stay anchored when the chart is zoomed or panned.
+// ════════════════════════════════════════════════════════════
+const _pd = { tool: 'none', color: '#f5a623', items: [], cur: null, canvas: null, key: null };
+function _pdKey() { return `fintiq_draw_${(_session.ticker || '').toUpperCase()}_${_pc.interval}`; }
+function _pdLoad() { _pd.key = _pdKey(); try { _pd.items = JSON.parse(localStorage.getItem(_pd.key) || '[]') || []; } catch (_) { _pd.items = []; } }
+function _pdSave() { try { localStorage.setItem(_pd.key || _pdKey(), JSON.stringify(_pd.items)); } catch (_) {} }
+function _pdInit() {
+  const host = document.getElementById('pcMain'); if (!host) return;
+  let cv = host.querySelector('canvas.pd-canvas');
+  if (!cv) {
+    cv = document.createElement('canvas'); cv.className = 'pd-canvas'; host.appendChild(cv);
+    cv.addEventListener('pointerdown', _pdDown); cv.addEventListener('pointermove', _pdMove);
+    cv.addEventListener('pointerup', _pdUp); cv.addEventListener('pointercancel', _pdUp);
+    if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(_pdRedraw)).observe(host);
+  } else {
+    host.appendChild(cv);                       // keep the canvas on top of a re-created chart
+  }
+  _pd.canvas = cv; cv.classList.toggle('active', _pd.tool !== 'none');
+}
+function _pdTool(t) {
+  _pd.tool = t; _pd.cur = null;
+  document.querySelectorAll('#pcDrawBar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  if (_pd.canvas) _pd.canvas.classList.toggle('active', t !== 'none');
+}
+function _pdColor(c) { _pd.color = c; document.querySelectorAll('#pdColors [data-col]').forEach(b => b.classList.toggle('on', b.dataset.col === c)); }
+function _pdClear() {
+  if (!_pd.items.length) return;
+  if (!confirm('Delete all your drawings on this chart (this stock, ' + _pc.interval + ' view)?')) return;
+  _pd.items = []; _pdSave(); _pdRedraw();
+}
+function _pdToXY(pt) {
+  const i = _pc.barIdx && _pc.barIdx.get(pt.t); if (i == null) return null;
+  const x = _pc.main.timeScale().logicalToCoordinate(i + (pt.f || 0)), y = _pc.series.priceToCoordinate(pt.p);
+  return (x == null || y == null) ? null : { x, y };
+}
+function _pdFromXY(x, y) {
+  const lg = _pc.main.timeScale().coordinateToLogical(x), p = _pc.series.coordinateToPrice(y);
+  if (lg == null || p == null) return null;
+  const n = _pc.bars.length; const b = Math.max(0, Math.min(n - 1, Math.floor(lg)));
+  return { t: _pc.bars[b].time, f: lg - b, p };
+}
+function _pdPos(e) { const r = _pd.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function _pdW(e) { return e.pointerType === 'pen' && e.pressure ? 1 + e.pressure * 3 : 2; }
+function _pdDown(e) {
+  if (_pd.tool === 'none' || !_pc.main) return;
+  e.preventDefault();
+  const { x, y } = _pdPos(e);
+  if (_pd.tool === 'erase') { _pdErase(x, y); return; }
+  const pt = _pdFromXY(x, y); if (!pt) return;
+  if (_pd.tool === 'hline') { _pd.items.push({ type: 'hline', p: pt.p, c: _pd.color }); _pdSave(); _pdRedraw(); return; }
+  try { _pd.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  _pd.cur = _pd.tool === 'pen' ? { type: 'pen', pts: [pt], c: _pd.color, w: _pdW(e) } : { type: 'line', a: pt, b: pt, c: _pd.color, w: 2 };
+  _pdRedraw();
+}
+function _pdMove(e) {
+  if (!_pd.cur) return;
+  const { x, y } = _pdPos(e); const pt = _pdFromXY(x, y); if (!pt) return;
+  if (_pd.cur.type === 'pen') _pd.cur.pts.push(pt); else _pd.cur.b = pt;
+  _pdRedraw();
+}
+function _pdUp() {
+  if (!_pd.cur) return;
+  const c = _pd.cur; _pd.cur = null;
+  if ((c.type === 'pen' && c.pts.length > 1) || (c.type === 'line' && (c.a.t !== c.b.t || c.a.p !== c.b.p))) { _pd.items.push(c); _pdSave(); }
+  _pdRedraw();
+}
+function _pdSegDist(px, py, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+  let t = L ? ((px - a.x) * dx + (py - a.y) * dy) / L : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+}
+function _pdErase(x, y) {
+  for (let k = _pd.items.length - 1; k >= 0; k--) {
+    const it = _pd.items[k]; let hit = false;
+    if (it.type === 'hline') { const yy = _pc.series.priceToCoordinate(it.p); hit = yy != null && Math.abs(yy - y) < 8; }
+    else {
+      const pts = (it.type === 'pen' ? it.pts : [it.a, it.b]).map(_pdToXY).filter(Boolean);
+      for (let i = 1; i < pts.length && !hit; i++) if (_pdSegDist(x, y, pts[i - 1], pts[i]) < 8) hit = true;
+    }
+    if (hit) { _pd.items.splice(k, 1); _pdSave(); _pdRedraw(); return; }
+  }
+}
+function _pdRedraw() {
+  const cv = _pd.canvas; if (!cv || !_pc.main || !cv.isConnected) return;
+  const host = cv.parentElement, w = host.clientWidth, h = host.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const all = _pd.cur ? [..._pd.items, _pd.cur] : _pd.items;
+  all.forEach(it => {
+    ctx.strokeStyle = it.c || '#f5a623'; ctx.lineWidth = it.w || 2; ctx.beginPath();
+    if (it.type === 'hline') {
+      const y = _pc.series.priceToCoordinate(it.p); if (y == null) return;
+      ctx.setLineDash([6, 4]); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = it.c || '#f5a623'; ctx.font = '11px Inter, sans-serif';
+      ctx.fillText((_pc.cs || '$') + Number(it.p).toFixed(Number(it.p) < 10 ? 3 : 2), 6, y - 4);
+      return;
+    }
+    const pts = (it.type === 'pen' ? it.pts : [it.a, it.b]).map(_pdToXY).filter(Boolean);
+    if (pts.length < 2) return;
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
   });
 }
 

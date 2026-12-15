@@ -250,7 +250,11 @@ def _levels(df: pd.DataFrame) -> dict:
             else:
                 up += 1                           # broke up through it
         if held + rej >= 2:
-            rows.append({"price": _num(mid, 4), "low": _num(lo, 4), "high": _num(hi, 4),
+            judged = held + rej + up + down
+            ratio = (held + rej) / judged if judged else 0
+            rows.append({"strength_label": "Strong" if ratio >= 0.7 else ("Moderate" if ratio >= 0.5 else "Weak"),
+                         "reaction_pct": round(ratio * 100),
+                         "price": _num(mid, 4), "low": _num(lo, 4), "high": _num(hi, 4),
                          "held": held, "rejected": rej, "broke_up": up, "broke_down": down,
                          "touches": held + rej, "visits": held + rej + up + down,
                          "last": last_t.strftime("%Y-%m-%d") if last_t is not None else None})
@@ -530,6 +534,41 @@ def _narrative(fund: dict, trend: dict, rel: dict, attr: dict, info: dict, idx_n
     return pts
 
 
+def _events(full: pd.DataFrame, earnings_hist=None, bars=1260) -> list:
+    """Chart markers: past earnings dates + the biggest opening gaps (≥6%) over the last ~5 years."""
+    d = full.iloc[-bars:]
+    start = d.index[0]
+    ev = []
+    edays = set()
+    for e in (earnings_hist or []):
+        try:
+            ed = pd.Timestamp(e).tz_localize(None) if pd.Timestamp(e).tzinfo else pd.Timestamp(e)
+        except Exception:
+            continue
+        if ed.normalize() >= start and ed.normalize() <= d.index[-1]:
+            k = ed.strftime("%Y-%m-%d")
+            if k not in edays:
+                edays.add(k)
+                ev.append({"date": k, "kind": "earnings"})
+    gap = (d["Open"] / d["Close"].shift(1) - 1).dropna()
+    big = gap[gap.abs() >= 0.06].abs().sort_values(ascending=False).head(10).index
+    for ix in big:
+        g = float(gap.loc[ix])
+        k = ix.strftime("%Y-%m-%d")
+        prev = d.index[d.index.get_loc(ix) - 1].strftime("%Y-%m-%d")
+        ev.append({"date": k, "kind": "gap_up" if g > 0 else "gap_down", "pct": round(g * 100, 1),
+                   "on_earnings": (k in edays) or (prev in edays)})
+    return sorted(ev, key=lambda x: x["date"])
+
+
+def _safe_events(full, earnings_hist):
+    try:
+        return _events(full, earnings_hist)
+    except Exception as e:
+        print(f"[TECH STORY] events: {e}", flush=True)
+        return []
+
+
 def clean_glitches(df: pd.DataFrame) -> pd.DataFrame:
     """Drop history before the last impossible one-day jump (Yahoo pence/pound or share-basis glitches,
     common in old LSE data) so drawdowns and long-term stats aren't distorted."""
@@ -544,7 +583,8 @@ def clean_glitches(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ── public ───────────────────────────────────────────────────────────────────────
-def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None, earnings_date=None) -> dict:
+def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None, earnings_date=None,
+                earnings_hist=None) -> dict:
     """full: adjusted daily OHLCV (already in pounds for LSE), tz-naive DatetimeIndex."""
     full = full.copy()
     full.index = pd.to_datetime(full.index).tz_localize(None).normalize() if getattr(full.index, "tz", None) is not None \
@@ -584,6 +624,7 @@ def build_story(full: pd.DataFrame, info: dict, ticker: str, mom_quantiles=None,
         "matrix": matrix,
         "market_view": _market_view(info or {}, price),
         "earnings_date": earnings_date,
+        "events": _safe_events(full, earnings_hist),
         "sources": "Yahoo Finance daily prices (split/dividend adjusted, ~15 min delayed) and company data; "
                    "index: " + ("FTSE 100" if uk else "SPY") + (f"; sector ETF: {sec_sym}" if sec_sym else ""),
     }

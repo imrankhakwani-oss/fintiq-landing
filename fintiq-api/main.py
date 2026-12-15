@@ -5913,7 +5913,14 @@ def _run_technical(ticker: str):
                         _ed = None
             except Exception:
                 pass
-            story = _ts.build_story(sc, _info, ticker, _mom_quantiles(), _ed)
+            _eh = []
+            try:
+                _edf = tk.get_earnings_dates(limit=24)
+                if _edf is not None and len(_edf):
+                    _eh = [str(x)[:10] for x in _edf.index]
+            except Exception:
+                pass
+            story = _ts.build_story(sc, _info, ticker, _mom_quantiles(), _ed, _eh)
             chart = _ts.chart_payload(sc)
         except Exception as se:
             print(f"[TECH STORY] {ticker}: {se}", flush=True)
