@@ -4182,15 +4182,25 @@ function _pcZonesTable() {
     return `<tr><td><span style="color:${kind === 'R' ? 'var(--red)' : 'var(--green)'};font-weight:700">${kind === 'R' ? 'Resistance' : 'Support'}</span></td>
       <td>${fp(z.low)} – ${fp(z.high)}</td><td>${dist != null ? _tsN(dist) : '—'}</td><td style="text-align:left">${parts.join(' · ') || '—'}</td><td>${_tsD(z.last)}</td></tr>`;
   };
-  el.innerHTML = `<div class="pc-sublbl" style="margin-top:10px">Key price zones (dashed lines on the chart)</div>
-    <div style="overflow-x:auto"><table class="ts-tbl" style="min-width:560px"><tr><th>Zone</th><th>Price range</th><th>From today</th><th style="text-align:left">How price reacted there (last 3 years)</th><th>Last visited</th></tr>
-    ${[...(lv.resistance || [])].reverse().map(z => row(z, 'R')).join('')}${(lv.support || []).map(z => row(z, 'S')).join('')}</table></div>
+  const ma = _pc.mas || {};
+  const maRow = (lbl, v) => {
+    if (v == null || !last) return '';
+    const above = v > last;
+    return `<tr><td><span style="color:${above ? 'var(--red)' : 'var(--green)'};font-weight:700">${above ? 'Resistance' : 'Support'}</span></td>
+      <td>${fp(v)}</td><td>${_tsN((v / last - 1) * 100)}</td><td style="text-align:left">${lbl} — a <i>moving</i> level that changes every day; widely watched by investors</td><td>today</td></tr>`;
+  };
+  el.innerHTML = `<div class="pc-sublbl" style="margin-top:10px">Key price levels (dashed lines on the chart = price zones)</div>
+    <div style="overflow-x:auto"><table class="ts-tbl" style="min-width:560px"><tr><th>Type</th><th>Price</th><th>From today</th><th style="text-align:left">What it is · how price reacted there (last 3 years)</th><th>Last visited</th></tr>
+    ${[...(lv.resistance || []).map(z => [z.price, row(z, 'R')]), ...(lv.support || []).map(z => [z.price, row(z, 'S')]),
+       [ma.ma200, maRow('200-day average', ma.ma200)], [ma.ma50, maRow('50-day average', ma.ma50)]]
+      .filter(x => x[0] != null && x[1]).sort((a, b) => b[0] - a[0]).map(x => x[1]).join('')}</table></div>
     <div class="pc-src">A zone is a price band where the stock has repeatedly turned around. Each separate visit is judged by where the price was a week before and a week after: <b>held as support</b> = came down and bounced back up; <b>stopped a rally</b> = rose into it and fell back; <b>broken through</b> = passed straight through. Resistance = zone above today's price, support = below. Past reactions don't guarantee future ones.</div>`;
 }
 function _buildProChart(d) {
   if (!window.LightweightCharts || !document.getElementById('pcMain')) return;
   _pc.data = _pcData(d);
   _pc.levels = d.story && !d.story.error ? d.story.levels : null;
+  _pc.mas = { ma50: d.trend?.ma50, ma200: d.trend?.ma200 };
   const cur = (_session.fundamentals?.data?.overview || {}).currency;
   _pc.cs = cur === 'GBP' ? '£' : cur === 'EUR' ? '€' : '$';
   _pcChips(); _pcDraw(); _pcZonesTable();

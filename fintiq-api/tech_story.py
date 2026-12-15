@@ -201,8 +201,8 @@ def _levels(df: pd.DataFrame) -> dict:
         if l[i] == l[i - w:i + w + 1].min():
             piv.append(float(l[i]))
     piv.sort()
-    # zone half-width as a % of the level: half a typical day's range, between 1% and 2.5%
-    band_pct = min(max(0.5 * atr / price, 0.01), 0.025) if price else 0.015
+    # zone half-width as a % of the level: about a third of a typical day's range, 0.8%–2%
+    band_pct = min(max(0.35 * atr / price, 0.008), 0.02) if price else 0.012
     clusters = []
     for p in piv:
         if clusters and abs(p - float(np.mean(clusters[-1]))) <= band_pct * p:
@@ -214,12 +214,7 @@ def _levels(df: pd.DataFrame) -> dict:
         if len(cl) < 2:
             continue
         mid = float(np.mean(cl))
-        lo, hi = mid * (1 - band_pct), mid * (1 + band_pct)
-        if zones and lo <= zones[-1][2]:         # overlapping zones → merge
-            pm, plo, phi = zones[-1]
-            zones[-1] = ((pm + mid) / 2, plo, max(phi, hi))
-        else:
-            zones.append((mid, lo, hi))
+        zones.append((mid, mid * (1 - band_pct), mid * (1 + band_pct)))
 
     # 2) for every zone, replay the last 3 years: each separate visit into the zone is a "test";
     #    compare where price was 5 days before and 5 days after the visit.
@@ -259,8 +254,23 @@ def _levels(df: pd.DataFrame) -> dict:
                          "held": held, "rejected": rej, "broke_up": up, "broke_down": down,
                          "touches": held + rej, "visits": held + rej + up + down,
                          "last": last_t.strftime("%Y-%m-%d") if last_t is not None else None})
-    sup = sorted([r for r in rows if r["high"] < price], key=lambda r: -r["price"])[:3]
-    res = sorted([r for r in rows if r["low"] > price], key=lambda r: r["price"])[:3]
+    # Pick the most significant zones (most reactions, then most recent) within ±60% of price,
+    # dropping any zone that overlaps a stronger one already chosen; then order by distance.
+    def pick(cands, near_first):
+        cands = [r for r in cands if abs(r["price"] / price - 1) <= 0.60]
+        cands.sort(key=lambda r: (r["held"] + r["rejected"], r["last"] or ""), reverse=True)
+        chosen = []
+        for r in cands:
+            if any(not (r["high"] < z["low"] or r["low"] > z["high"]) for z in chosen):
+                continue
+            chosen.append(r)
+            if len(chosen) == 3:
+                break
+        return sorted(chosen, key=lambda r: r["price"], reverse=not near_first)
+    for r in rows:
+        r["strength"] = r["held"] + r["rejected"]
+    res = pick([r for r in rows if r["low"] > price], near_first=True)
+    sup = pick([r for r in rows if r["high"] < price], near_first=False)
     last = df.iloc[-252:]
     return {
         "atr": _num(atr, 4), "atr_pct": _num(atr / price * 100, 2) if price else None,
