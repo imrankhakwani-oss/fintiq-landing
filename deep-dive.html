@@ -3907,7 +3907,8 @@ function renderTechnical(d) {
     <div class="pc-main" id="pcMain"></div>
     <div class="pc-sublbl" id="pcRsiLbl">RSI (14)</div><div class="pc-sub" id="pcRsi"></div>
     <div class="pc-sublbl" id="pcMacdLbl">MACD (12 · 26 · 9)</div><div class="pc-sub" id="pcMacd"></div>
-    <div class="pc-src"><b style="color:var(--dim)">Support / Resistance</b> = price zones where the stock repeatedly turned around over the past year (support below the price, resistance above). "Tests" = how many turning points fell in that zone — more tests usually means buyers or sellers have defended it more often. Only zones tested at least twice are shown.<br>Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
+    <div id="pcZones"></div>
+    <div class="pc-src">Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
   </div>`;
 
   // ── Stock Story cards ──
@@ -4111,8 +4112,8 @@ function _tsCards(st, cs) {
   h += `<div class="ts-card wide"><div class="ts-h">Entry context <span>where the price sits now, compared with its own history</span></div>
     ${sx.percentile != null ? `<div class="ts-p">The price is <b>${_tsN(sx.pct_vs_sma200)}</b> vs its 200-day average — a bigger gap than on <b>${sx.percentile}%</b> of trading days in its history (<b>${sx.label}</b>).</div>
     <div class="ts-p">On the <b>${sx.similar_days}</b> past days when the stock sat in a similar position, the price 3 months later was up in <b>${sx.similar_fwd3m_pos_pct ?? '—'}%</b> of cases (median <b class="${_tsC(sx.similar_fwd3m_median_pct)}">${_tsN(sx.similar_fwd3m_median_pct)}</b>). Across all days the figures were ${sx.all_fwd3m_pos_pct ?? '—'}% and ${_tsN(sx.all_fwd3m_median_pct)}. Overlapping days and one stock's history make this a rough guide, not a prediction.</div>` : '<div class="ts-p">Not enough history to compare.</div>'}
-    <div class="ts-row"><span>Nearest support zone below</span><span>${sup ? `${_tsPx(sup.price, cs)} (${dist(sup.price)} away · tested ${sup.touches}×)` : 'None in the past year — price is near its 1-year low'}</span></div>
-    <div class="ts-row"><span>Nearest resistance zone above</span><span>${res ? `${_tsPx(res.price, cs)} (${dist(res.price)} away · tested ${res.touches}×)` : 'None in the past year — price is near its 1-year high'}</span></div>
+    <div class="ts-row"><span>Nearest support zone below</span><span>${sup ? `${_tsPx(sup.low, cs)}–${_tsPx(sup.high, cs)} (${dist(sup.price)} away · held ${sup.held}×, stopped rallies ${sup.rejected}×)` : 'None in the last 3 years — price is below every recent turning zone'}</span></div>
+    <div class="ts-row"><span>Nearest resistance zone above</span><span>${res ? `${_tsPx(res.low, cs)}–${_tsPx(res.high, cs)} (${dist(res.price)} away · held ${res.held}×, stopped rallies ${res.rejected}×)` : 'None in the last 3 years — price is above every recent turning zone'}</span></div>
     <div class="ts-row"><span>52-week range</span><span>${_tsPx(lv.low_52w, cs)} – ${_tsPx(lv.high_52w, cs)}</span></div>
     <div class="ts-row"><span>Typical daily range (ATR 14)</span><span>${lv.atr != null ? _tsPx(lv.atr, cs) + ` (${lv.atr_pct}% of price)` : '—'}</span></div>
     ${earn}
@@ -4166,13 +4167,33 @@ function _pcSet(k, v) {
   if (k === 'interval') _pcChips();
   _pcDraw();
 }
+function _pcZonesTable() {
+  const el = document.getElementById('pcZones'); const lv = _pc.levels;
+  if (!el) return;
+  if (!lv || (!(lv.support || []).length && !(lv.resistance || []).length)) { el.innerHTML = ''; return; }
+  const cs = _pc.cs || '$', last = _pc.data?.daily?.c?.slice(-1)[0];
+  const fp = v => cs + Number(v).toFixed(Number(v) < 10 ? 3 : 2);
+  const row = (z, kind) => {
+    const dist = last ? ((z.price / last - 1) * 100) : null;
+    const parts = [];
+    if (z.held) parts.push(`held as support <b>${z.held}×</b>`);
+    if (z.rejected) parts.push(`stopped a rally <b>${z.rejected}×</b>`);
+    if (z.broke_up || z.broke_down) parts.push(`broken through <b>${(z.broke_up || 0) + (z.broke_down || 0)}×</b>`);
+    return `<tr><td><span style="color:${kind === 'R' ? 'var(--red)' : 'var(--green)'};font-weight:700">${kind === 'R' ? 'Resistance' : 'Support'}</span></td>
+      <td>${fp(z.low)} – ${fp(z.high)}</td><td>${dist != null ? _tsN(dist) : '—'}</td><td style="text-align:left">${parts.join(' · ') || '—'}</td><td>${_tsD(z.last)}</td></tr>`;
+  };
+  el.innerHTML = `<div class="pc-sublbl" style="margin-top:10px">Key price zones (dashed lines on the chart)</div>
+    <div style="overflow-x:auto"><table class="ts-tbl" style="min-width:560px"><tr><th>Zone</th><th>Price range</th><th>From today</th><th style="text-align:left">How price reacted there (last 3 years)</th><th>Last visited</th></tr>
+    ${[...(lv.resistance || [])].reverse().map(z => row(z, 'R')).join('')}${(lv.support || []).map(z => row(z, 'S')).join('')}</table></div>
+    <div class="pc-src">A zone is a price band where the stock has repeatedly turned around. Each separate visit is judged by where the price was a week before and a week after: <b>held as support</b> = came down and bounced back up; <b>stopped a rally</b> = rose into it and fell back; <b>broken through</b> = passed straight through. Resistance = zone above today's price, support = below. Past reactions don't guarantee future ones.</div>`;
+}
 function _buildProChart(d) {
   if (!window.LightweightCharts || !document.getElementById('pcMain')) return;
   _pc.data = _pcData(d);
   _pc.levels = d.story && !d.story.error ? d.story.levels : null;
   const cur = (_session.fundamentals?.data?.overview || {}).currency;
   _pc.cs = cur === 'GBP' ? '£' : cur === 'EUR' ? '€' : '$';
-  _pcChips(); _pcDraw();
+  _pcChips(); _pcDraw(); _pcZonesTable();
 }
 function _pcDraw() {
   const LW = window.LightweightCharts; if (!LW || !_pc.data) return;
@@ -4204,8 +4225,9 @@ function _pcDraw() {
   if (_pc.ov.bb) { const m = _pcSMA(closes, 20), sd = _pcSTD(closes, 20); L('rgba(148,163,184,0.7)', m.map((x, i) => x + 2 * sd[i]), 1, 2); L('rgba(148,163,184,0.7)', m.map((x, i) => x - 2 * sd[i]), 1, 2); }
   if (_pc.ov.lv && _pc.levels) {
     const lv = _pc.levels, DS = LW.LineStyle.Dashed;
-    (lv.support || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(16,185,129,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Support · ${s.touches} tests` }));
-    (lv.resistance || []).forEach(s => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(239,68,68,0.85)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: `Resistance · ${s.touches} tests` }));
+    // Lines only (no text boxes over the candles); details are in the zone table under the chart
+    (lv.support || []).forEach((s, i) => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(16,185,129,0.7)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: '' }));
+    (lv.resistance || []).forEach((s, i) => s.price && cs.createPriceLine({ price: s.price, color: 'rgba(239,68,68,0.7)', lineWidth: 1, lineStyle: DS, axisLabelVisible: true, title: '' }));
     if (lv.high_52w) cs.createPriceLine({ price: lv.high_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w high' });
     if (lv.low_52w) cs.createPriceLine({ price: lv.low_52w, color: 'rgba(148,163,184,0.55)', lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: '52w low' });
   }

@@ -189,7 +189,11 @@ def _levels(df: pd.DataFrame) -> dict:
     tr = np.maximum(h[1:] - l[1:], np.maximum(abs(h[1:] - c[:-1]), abs(l[1:] - c[:-1])))
     atr = float(pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().iloc[-1]) if len(tr) else 0
     n, w = len(c), 5
-    start = max(w, n - 252)
+    dates = df.index
+    price = float(c[-1])
+    LOOK = 756                                   # 3 years of daily bars
+    start = max(w, n - LOOK)
+    # 1) candidate zones from swing highs/lows (5 bars either side)
     piv = []
     for i in range(start, n - w):
         if h[i] == h[i - w:i + w + 1].max():
@@ -197,25 +201,70 @@ def _levels(df: pd.DataFrame) -> dict:
         if l[i] == l[i - w:i + w + 1].min():
             piv.append(float(l[i]))
     piv.sort()
-    price = float(c[-1])
-    # Zone half-width: half a typical day's range, capped at 2.5% of price, measured from the
-    # zone's average (not its last member) so zones can't "chain" into one wide band.
-    band = min(0.5 * atr, 0.025 * price) if atr > 0 else 0.01 * price
+    # zone half-width as a % of the level: half a typical day's range, between 1% and 2.5%
+    band_pct = min(max(0.5 * atr / price, 0.01), 0.025) if price else 0.015
     clusters = []
     for p in piv:
-        if clusters and abs(p - float(np.mean(clusters[-1]))) <= band:
+        if clusters and abs(p - float(np.mean(clusters[-1]))) <= band_pct * p:
             clusters[-1].append(p)
         else:
             clusters.append([p])
-    # a level needs at least 2 turning points (tests) to count
-    lv = [(float(np.mean(cl)), len(cl)) for cl in clusters if len(cl) >= 2]
-    sup = sorted([x for x in lv if x[0] < price], key=lambda x: -x[0])[:3]
-    res = sorted([x for x in lv if x[0] > price], key=lambda x: x[0])[:3]
+    zones = []
+    for cl in clusters:
+        if len(cl) < 2:
+            continue
+        mid = float(np.mean(cl))
+        lo, hi = mid * (1 - band_pct), mid * (1 + band_pct)
+        if zones and lo <= zones[-1][2]:         # overlapping zones → merge
+            pm, plo, phi = zones[-1]
+            zones[-1] = ((pm + mid) / 2, plo, max(phi, hi))
+        else:
+            zones.append((mid, lo, hi))
+
+    # 2) for every zone, replay the last 3 years: each separate visit into the zone is a "test";
+    #    compare where price was 5 days before and 5 days after the visit.
+    def visits(lo, hi):
+        inz = (l[start:] <= hi) & (h[start:] >= lo)
+        out, i, m = [], 0, len(inz)
+        while i < m:
+            if inz[i]:
+                j = i
+                while j + 1 < m and (inz[j + 1] or (j + 2 < m and inz[j + 2])):   # bridge 1-day gaps
+                    j += 1
+                out.append((start + i, start + j)); i = j + 1
+            else:
+                i += 1
+        return out
+
+    rows = []
+    for mid, lo, hi in zones:
+        held = rej = up = down = 0
+        last_t = None
+        for a, b in visits(lo, hi):
+            last_t = dates[b]
+            if a - 5 < 0 or b + 5 >= n:
+                continue                          # too recent / too early to judge the outcome
+            before_above = c[a - 5] > mid
+            after_above = c[b + 5] > mid
+            if before_above and after_above:
+                held += 1                         # came down to the zone and bounced — acted as support
+            elif not before_above and not after_above:
+                rej += 1                          # rose to the zone and turned back — acted as resistance
+            elif before_above:
+                down += 1                         # broke down through it
+            else:
+                up += 1                           # broke up through it
+        if held + rej >= 2:
+            rows.append({"price": _num(mid, 4), "low": _num(lo, 4), "high": _num(hi, 4),
+                         "held": held, "rejected": rej, "broke_up": up, "broke_down": down,
+                         "touches": held + rej, "visits": held + rej + up + down,
+                         "last": last_t.strftime("%Y-%m-%d") if last_t is not None else None})
+    sup = sorted([r for r in rows if r["high"] < price], key=lambda r: -r["price"])[:3]
+    res = sorted([r for r in rows if r["low"] > price], key=lambda r: r["price"])[:3]
     last = df.iloc[-252:]
     return {
         "atr": _num(atr, 4), "atr_pct": _num(atr / price * 100, 2) if price else None,
-        "support": [{"price": _num(p, 4), "touches": t} for p, t in sup],
-        "resistance": [{"price": _num(p, 4), "touches": t} for p, t in res],
+        "support": sup, "resistance": res, "lookback": "3 years",
         "high_52w": _num(last["High"].max(), 4), "low_52w": _num(last["Low"].min(), 4),
     }
 
