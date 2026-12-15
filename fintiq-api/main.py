@@ -2694,6 +2694,24 @@ def _rp_release_events():
 def get_rate_pivot():
     return _rate_pivot.get_payload(_FOMC_DATES, _rp_release_events)
 
+# ── Strategy Lab (research for the Deep Dive Technical revamp) ─────────────────
+# Universe backtest of fixed-rule strategies; runs in a background thread (~15-30 min).
+import strategy_lab as _strategy_lab
+
+@app.get("/strategy-lab/run")
+def strategy_lab_run(token: str = ""):
+    if not REFRESH_TOKEN or token != REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return _strategy_lab.start_job(_INDEX_TICKERS["sp500"], _INDEX_TICKERS["ftse100"])
+
+@app.get("/strategy-lab/status")
+def strategy_lab_status():
+    return _strategy_lab.status()
+
+@app.get("/strategy-lab/results")
+def strategy_lab_results():
+    return _strategy_lab.results()
+
 # ── Catalyst Atlas (free tool: catalyst-atlas.html) ──────────────────────────
 # Engine lives in catalyst_atlas.py. Results cached 12h per ticker in Upstash,
 # news labels 30 days, so Tavily + Haiku are only paid on a ticker's first look.
