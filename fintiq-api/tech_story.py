@@ -365,7 +365,8 @@ def clean_glitches(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or len(df) < 3:
         return df
     r = df["Close"].pct_change()
-    bad = (r > 3.0) | (r < -0.75)
+    # e.g. SHEL.L shows a −70% one-day "fall" in July 1997 (unadjusted share-basis change)
+    bad = (r > 1.5) | (r < -0.6)
     if bad.any():
         df = df.loc[bad[bad].index[-1]:].iloc[1:]
     return df

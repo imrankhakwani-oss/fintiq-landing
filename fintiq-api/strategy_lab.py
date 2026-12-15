@@ -84,7 +84,7 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     if len(df) < 2:
         return df
     r = df["Close"].pct_change()
-    bad = (r > 3.0) | (r < -0.75)            # Yahoo pence/pound unit glitches etc.
+    bad = (r > 1.5) | (r < -0.6)             # Yahoo pence/pound or share-basis glitches etc.
     if bad.any():
         df = df.loc[bad[bad].index[-1]:].iloc[1:]
     return df
