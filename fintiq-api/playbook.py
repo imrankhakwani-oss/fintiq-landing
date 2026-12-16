@@ -51,13 +51,13 @@ def _next_review(last_date: pd.Timestamp) -> str:
     return d.strftime("%Y-%m-%d")
 
 
-def _fund_refresh(tickers):
+def _fund_refresh(tickers, force=False):
     """Weekly full refresh of the SEC fundamentals cache (new 10-Ks get picked up)."""
     try:
         age = time.time() - os.path.getmtime(sl.FUND_CACHE)
     except Exception:
         age = 1e12
-    if age > 7 * 86400:
+    if force or age > 7 * 86400:
         try:
             os.remove(sl.FUND_CACHE)
         except Exception:
@@ -137,7 +137,8 @@ def _build_market(P: dict, fund: dict | None, market: str) -> tuple:
             lr = rows[-1] if rows else None
             fresh = lr is not None and (last - pd.Timestamp(lr["filed"])).days <= 400
             qual = {"available": lr is not None, "fresh": fresh,
-                    "f_score": lr["f"] if lr else None, "roic_pct": _num(lr["roic"] * 100, 1) if lr and lr["roic"] is not None else None,
+                    "f_score": lr["f"] if lr else None, "f_tests": (lr or {}).get("tests"),
+                    "roic_pct": _num(lr["roic"] * 100, 1) if lr and lr["roic"] is not None else None,
                     "fcf_positive": bool(lr["fcf_pos"]) if lr else None,
                     "filed": lr["filed"] if lr else None, "fiscal_year_end": lr["end"] if lr else None}
             qual["f_pass"] = bool(lr and lr["f"] >= 7)
@@ -184,12 +185,12 @@ def _build_market(P: dict, fund: dict | None, market: str) -> tuple:
     return stocks, spells_all, meta
 
 
-def _build(us: list, uk: list):
+def _build(us: list, uk: list, force_fund: bool = False):
     try:
         _state.update(stage="US prices")
         PU = sl._download_panel(us, "US")
         _state.update(stage="SEC fundamentals")
-        fund = _fund_refresh(list(PU["Close"].columns))
+        fund = _fund_refresh(list(PU["Close"].columns), force_fund)
         _state.update(stage="US playbook")
         su, spells, meta_us = _build_market(PU, fund, "us")
         _state.update(stage="UK prices")
@@ -215,12 +216,12 @@ def _build(us: list, uk: list):
         _state["running"] = False
 
 
-def start_build(us: list, uk: list) -> dict:
+def start_build(us: list, uk: list, force_fund: bool = False) -> dict:
     with _lock:
         if _state["running"]:
             return {"status": "already_running", **_state}
         _state.update(running=True, stage="starting", started=datetime.utcnow().isoformat() + "Z", finished=None, error=None)
-    threading.Thread(target=_build, args=(list(us), list(uk)), daemon=True).start()
+    threading.Thread(target=_build, args=(list(us), list(uk), force_fund), daemon=True).start()
     return {"status": "started"}
 
 

@@ -2765,10 +2765,11 @@ def strategy_lab2_robust_results():
 import playbook as _playbook
 
 @app.get("/playbook/refresh")
-def playbook_refresh(token: str = ""):
+def playbook_refresh(token: str = "", force: int = 0):
     if not REFRESH_TOKEN or token != REFRESH_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid token")
-    return _playbook.start_build(list(dict.fromkeys(_SP500_TICKERS)), list(dict.fromkeys(_INDEX_TICKERS["ftse100"])))
+    return _playbook.start_build(list(dict.fromkeys(_SP500_TICKERS)), list(dict.fromkeys(_INDEX_TICKERS["ftse100"])),
+                                 force_fund=bool(force))
 
 @app.get("/playbook/status")
 def playbook_status():

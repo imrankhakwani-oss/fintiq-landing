@@ -4198,7 +4198,15 @@ function _pbCards(pb, cs, price, ticker) {
     const better = m.beats_pct != null ? 100 - m.beats_pct : null;
     h += `<div style="margin-top:6px">`;
     if (q.available) {
-      h += `<div class="pb-gate"><span class="ic">${ok(q.f_pass)}</span><span><b>Business quality:</b> Piotroski F-score <b>${q.f_score}/9</b> (needs 7 or more) — from the annual report filed ${_tsD(q.filed)}${q.fresh ? '' : ' <i>(over 13 months old — treated as not met)</i>'}.</span></div>
+      const FT = [['roa_pos', 'Profitable (return on assets above 0)'], ['cfo_pos', 'Positive operating cash flow'],
+        ['cfo_gt_ni', 'Cash flow higher than reported profit (good earnings quality)'], ['roa_up', 'Return on assets improved vs prior year'],
+        ['leverage_down', 'Long-term debt lower relative to assets'], ['current_ratio_up', 'Current ratio (short-term liquidity) improved'],
+        ['no_new_shares', 'No increase in shares (no dilution)'], ['gross_margin_up', 'Gross margin improved'],
+        ['asset_turnover_up', 'Asset turnover (sales per £/$ of assets) improved']];
+      const ftl = q.f_tests ? `<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--gold);font-size:0.7rem">See the 9 tests</summary>
+          <div class="kl-sub" style="font-size:0.7rem;line-height:1.8;margin-top:4px">${FT.map(([k, l]) => `${ok(q.f_tests[k])} ${l}`).join('<br>')}</div>
+          <div class="kl-sub" style="margin-top:4px">Six of the nine tests ask whether things <b>improved</b> on the previous year, so a very profitable company can score low if its ratios dipped from exceptional levels — for example after very fast growth.</div></details>` : '';
+      h += `<div class="pb-gate"><span class="ic">${ok(q.f_pass)}</span><span><b>Business quality:</b> Piotroski F-score <b>${q.f_score}/9</b> (needs 7 or more) — from the annual report filed ${_tsD(q.filed)}${q.fresh ? '' : ' <i>(over 13 months old — treated as not met)</i>'}.${ftl}</span></div>
         <div class="pb-gate"><span class="ic">${ok(q.roic_pass)}</span><span><b>Return on capital:</b> about <b>${q.roic_pct != null ? q.roic_pct + '%' : '—'}</b> (needs above 12%).</span></div>
         <div class="pb-gate"><span class="ic">${ok(q.fcf_pass)}</span><span><b>Free cash flow:</b> <b>${q.fcf_positive ? 'positive' : 'negative'}</b> (needs to be positive).</span></div>`;
     } else {

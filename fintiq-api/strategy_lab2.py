@@ -405,33 +405,35 @@ def _quality_rows(facts: dict) -> list:
         if ni is None or not a or cfo is None:
             continue
         roa = ni / a
-        f = 0
-        f += roa > 0
-        f += cfo > 0
-        f += cfo > ni
+        tests = {"roa_pos": None, "cfo_pos": None, "cfo_gt_ni": None, "roa_up": None, "leverage_down": None,
+                 "current_ratio_up": None, "no_new_shares": None, "gross_margin_up": None, "asset_turnover_up": None}
+        tests["roa_pos"] = bool(roa > 0)
+        tests["cfo_pos"] = bool(cfo > 0)
+        tests["cfo_gt_ni"] = bool(cfo > ni)
         if p:
             nip, ap = g("ni", p), g("assets", p)
             if nip is not None and ap:
-                f += roa > nip / ap
+                tests["roa_up"] = bool(roa > nip / ap)
                 lev, levp = (g("ltd", e) or 0) / a, (g("ltd", p) or 0) / ap
-                f += lev < levp
+                tests["leverage_down"] = bool(lev < levp)
                 rv, rvp = g("rev", e), g("rev", p)
                 if rv and rvp:
-                    f += (rv / a) > (rvp / ap)
+                    tests["asset_turnover_up"] = bool((rv / a) > (rvp / ap))
                     gpe, gpp = g("gp", e), g("gp", p)
                     if gpe is not None and gpp is not None:
-                        f += (gpe / rv) > (gpp / rvp)
+                        tests["gross_margin_up"] = bool((gpe / rv) > (gpp / rvp))
             ca, cl, cap_, clp = g("ca", e), g("cl", e), g("ca", p), g("cl", p)
             if ca and cl and cap_ and clp:
-                f += (ca / cl) > (cap_ / clp)
+                tests["current_ratio_up"] = bool((ca / cl) > (cap_ / clp))
             sh, shp = g("shares", e), g("shares", p)
             if sh and shp:
-                f += sh <= shp
+                tests["no_new_shares"] = bool(sh <= shp)
+        f = sum(1 for v in tests.values() if v)
         op, eq = g("opinc", e), g("eq", e)
         cap_inv = (g("ltd", e) or 0) + (eq or 0)
         roic = (op * 0.79 / cap_inv) if (op is not None and cap_inv > 0) else None
         fcf = cfo - (g("capex", e) or 0)
-        rows.append({"filed": S["ni"][e][1], "end": e, "f": int(f), "roic": roic, "fcf_pos": fcf > 0,
+        rows.append({"filed": S["ni"][e][1], "end": e, "f": int(f), "tests": tests, "roic": roic, "fcf_pos": fcf > 0,
                      "quality": bool(f >= 7 and roic is not None and roic > 0.12 and fcf > 0)})
     return rows
 
