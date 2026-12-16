@@ -5706,8 +5706,9 @@ def _run_technical(ticker: str):
                     if pd.isna(o):
                         full.loc[ix, 'Open'] = float(full['Close'].iloc[-2])
                     hi, lo = full['High'].iloc[-1], full['Low'].iloc[-1]
-                    full.loc[ix, 'High'] = float(lp) if pd.isna(hi) else max(float(hi), float(lp), float(full.loc[ix, 'Open']))
-                    full.loc[ix, 'Low'] = float(lp) if pd.isna(lo) else min(float(lo), float(lp), float(full.loc[ix, 'Open']))
+                    op = float(full.loc[ix, 'Open'])
+                    full.loc[ix, 'High'] = max(float(lp), op) if pd.isna(hi) else max(float(hi), float(lp), op)
+                    full.loc[ix, 'Low'] = min(float(lp), op) if pd.isna(lo) else min(float(lo), float(lp), op)
                     if pd.isna(full['Volume'].iloc[-1]):
                         full.loc[ix, 'Volume'] = 0
             if full is not None:
