@@ -6019,13 +6019,9 @@ def _run_technical(ticker: str):
                 _tg = _pbk.trend_guard(sc['Close'])
             except Exception as te:
                 print(f"[PLAYBOOK] trend guard {ticker}: {te}", flush=True)
-            _fq = _pbk.get_stock(ticker, sc['Close'])   # close used only for US stocks outside the S&P 500
-            # The trend condition is the same rule as Trend Guard; use this request's fresh, correctly
-            # scaled price (pounds for LSE) rather than the nightly table's figure.
-            if _tg and _fq.get('available') and isinstance(_fq.get('trend'), dict):
-                _fq['trend'] = {'pct_vs_200d': _tg['pct_vs_level'], 'level': _tg['level'],
-                                'pass': bool(_tg['pct_vs_level'] is not None and _tg['pct_vs_level'] > 0)}
-            playbook = {'fqm': _fq, 'trend_guard': _tg}
+            # Fintiq Quality Momentum withdrawn (Dec 2026): on corrected SEC data it showed no reliable
+            # edge over the average large stock / S&P 500, so it is no longer computed or shown.
+            playbook = {'trend_guard': _tg}
         except Exception as pe:
             print(f"[PLAYBOOK] {ticker}: {pe}", flush=True)
             playbook = {'error': str(pe)[:200]}

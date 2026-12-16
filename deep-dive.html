@@ -3987,7 +3987,7 @@ function renderTechnical(d) {
     <div class="pc-sublbl" id="pcRsiLbl">RSI (14)</div><div class="pc-sub" id="pcRsi"></div>
     <div class="pc-sublbl" id="pcMacdLbl">MACD (12 · 26 · 9)</div><div class="pc-sub" id="pcMacd"></div>
     <div id="pcZones"></div>
-    <div class="pc-src"><b style="color:var(--dim)">Strategy history</b> (toggle): gold shading = periods when the stock met the Fintiq Quality Momentum conditions; faint red = Trend Guard "out" periods (last ~5 years).<br>Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
+    <div class="pc-src"><b style="color:var(--dim)">Trend Guard out</b> (toggle): faint red shading = periods when Trend Guard was "out" (price below its 200-day average; last ~5 years).<br>Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
   </div>`;
 
   // ── Stock Story cards ──
@@ -4200,14 +4200,17 @@ function _tsCards(st, cs) {
 //  TECHNICAL · Strategy Playbook (FQM + Trend Guard)
 // ════════════════════════════════════════════════════════════
 function _pbCards(pb, cs, price, ticker) {
-  const f = pb.fqm || {}, tg = pb.trend_guard;
+  const tg = pb.trend_guard;
   const T = (ticker || '').toUpperCase().replace('.L', '');
-  const ok = b => b === true ? '✅' : b === false ? '❌' : '➖';
   let h = `<div class="sub-label" style="margin-top:6px">Strategy Playbook</div>
-    <div class="pb-intro">Rule-based strategies tested on 15–20 years of data. Each card shows whether the strategy's conditions are met for ${T} and what happened historically — it is not a recommendation. Check the business (Business Analysis, Valuation, Catalysts) before relying on any strategy signal.</div>
+    <div class="pb-intro">Rule-based tools tested on 15–20 years of data. Each card shows the rule's current state for ${T} and what happened historically — it is not a recommendation. Check the business (Business Analysis, Valuation, Catalysts) before relying on any signal.</div>
     <div class="ts-grid">`;
 
-  // ── Fintiq Quality Momentum ──
+  // Fintiq Quality Momentum was withdrawn (Dec 2026): on corrected SEC data it showed no reliable edge
+  // over the average large stock or the S&P 500. The block below is kept disabled for reference only.
+  if (false) {
+  const f = pb.fqm || {};
+  const ok = b => b === true ? '✅' : b === false ? '❌' : '➖';
   h += `<div class="ts-card wide">`;
   const rv = f.review || {}, rs = f.research || {}, ty = f.typical_spell || {};
   if (!f.available) {
@@ -4269,6 +4272,7 @@ function _pbCards(pb, cs, price, ticker) {
     }
   }
   h += `</div>`;
+  }   // end withdrawn FQM block
 
   // ── Trend Guard ──
   h += `<div class="ts-card wide">`;
@@ -4297,7 +4301,7 @@ const _PC_OV = [
   { k: 'ema', d: 'EMA 21', w: 'SMA 30w', col: '#facc15' }, { k: 'bb', d: 'Bollinger 20', w: 'Bollinger 20', col: '#94a3b8' },
   { k: 'lv', d: 'Support / Resistance', w: 'Support / Resistance', col: '#10b981' },
   { k: 'ev', d: 'Earnings & big gaps', w: 'Earnings & big gaps', col: '#f5a623' },
-  { k: 'sh', d: 'Strategy history', w: 'Strategy history', col: '#fbbf24' }];
+  { k: 'sh', d: 'Trend Guard out', w: 'Trend Guard out', col: '#ef4444' }];
 _pc.ov.ev = true; _pc.ov.sh = false;
 
 function _pcSMA(a, n) { const o = Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
@@ -4402,7 +4406,7 @@ function _pcDraw() {
   // Strategy history shading (drawn first so it sits behind the candles):
   // gold = Fintiq Quality Momentum spells · faint red = Trend Guard "out" periods (last ~5 years)
   if (_pc.ov.sh && _pc.pb) {
-    const fs = (_pc.pb.fqm && _pc.pb.fqm.history && _pc.pb.fqm.history.spells) || [];
+    const fs = [];   // FQM spells removed (strategy withdrawn) — Trend Guard shading only
     const tgs = (_pc.pb.trend_guard && _pc.pb.trend_guard.spans) || [];
     const inS = (t, arr) => arr.some(s => t >= s.start && (!s.end || t < s.end));
     const tgFrom = tgs.length ? tgs[0].start : null;

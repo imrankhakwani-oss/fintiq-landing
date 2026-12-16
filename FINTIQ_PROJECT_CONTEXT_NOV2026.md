@@ -56,7 +56,7 @@ It was built entirely by a solo founder (Imran Khakwany, contactfintiq@gmail.com
 ANTHROPIC_API_KEY       — Claude API key (Haiku + Sonnet)
 FMP_KEY                 — Financial Modeling Prep (free tier, 250 calls/day)
 FRED_API_KEY            — Federal Reserve Economic Data (free, unlimited)
-REFRESH_TOKEN           — fintiq-refresh-2026 (protects admin/cron endpoints)
+REFRESH_TOKEN           — henrnpsbd28le497aqn1mugoshitan (protects admin/cron endpoints)
 BREVO_API_KEY           — Brevo HTTP API for OTP email (sender: hello@fintiq.uk)
 TAVILY_API_KEY          — Tavily news search (Catalyst Atlas + Bulletin drivers)
 UPSTASH_REDIS_REST_URL  — Upstash Redis REST endpoint
@@ -413,6 +413,97 @@ Planned third tier using Claude tool-use API:
 - `macro_calendar`: 45-day economic calendar with FRED previous readings
 
 **Caching:** Upstash Redis (25h TTL); also persisted to Railway `/data` volume as `fintiq_bulletin_cache.json`; browser localStorage cache (25h TTL, key `fintiq_bulletin_v2`)
+
+### 14.1 Dec 2026 overhaul — fact-sourced bulletin (DEPLOYED, 9 Dec 2026)
+**Principle:** every fact comes from a named source (shown in expanders); AI only adds brief labelled commentary. The AI prompt is given today's date, hard-fact rules, the verified schedule and recently released results.
+
+- **Calendars:** verified FOMC / BoE MPC dates (constants `_FOMC_DATES`, `_BOE_MPC_DATES`), ONS CPI via scrape (+ fallback), US releases from FRED release/dates. No hardcoded US fallback.
+- **Just Released:** actual results (FRED series + earnings) tracked in a results ledger.
+- **Rule-based sections:** Drivers and Risk Radar built from facts; AI commentary merged by ID (D/R/J/M).
+- **Screens (top 12 each, no sector/country caps):**
+  - Momentum: vol-adjusted 6-1 / 12-1 month return z-scores + trend-template filter; 8h cache.
+  - Value: sector-relative multi-factor cheapness + Piotroski F ≥ 6; 24h cache; banks/financials & real estate excluded.
+  - Dividend: Aristocrat/SCHD-style quality filters; shows 3+ years' totals and recent payments; 24h cache; financials/real estate excluded.
+- **UI:** collapsed cards stay in place; click inserts a full-width detail panel under the row (chart + metrics + commentary + source + "Open Deep Dive"). Chart = daily candles, last 2 months.
+- **Top Gainers/Losers:** S&P 500 + FTSE 100 universe, one batched yfinance download (`_get_movers`, 5-min cache, background refresh); gainers strictly >0%, losers strictly <0%; UK shown in pence.
+- **Data freshness:** Yahoo Finance via yfinance, ~15 min delayed (not real-time). `/market-data` cache 5 min; page auto-refreshes tiles + movers every 5 min while visible. `/quotes` (card prices) uncached. 2Y yield from FRED (daily).
+- **Deep Dive fixes same session:** ROIC stats table now matches DuPont; DuPont duplicate-row bug fixed.
+- **Deploy:** single repo at `Articles` (frontend + `fintiq-api/main.py`): commit, `git stash`, `git pull origin main --rebase`, `git push origin master:main`, `git stash pop`. Manual bulletin refresh: cron-job.org test run or POST `/bulletin/refresh`.
+
+### 14.2 Rate Pivot Desk — new tool (LIVE, 11 Dec 2026)
+**URL:** /tools/rate-pivot-desk (Vercel rewrite → `rate-pivot-desk.html`) · **API:** `GET /rate-pivot` (engine in `fintiq-api/rate_pivot.py`, 10-min cache, track record 24h)
+
+- **Purpose:** catch the start of rallies in high-beta US tech driven by a shift to Fed easing. The thesis is that cuts lower the discount rate so long-duration tech re-rates, but cuts are priced in beforehand, so the tool needs *leading* triggers.
+- **Gates:**
+  1. US10Y below its 50-SMA, with no crash-style drop.
+  2. HYG credit stable.
+  3. Fed cut odds ≥ 50% and rising: computed from CBOT Fed Funds futures vs FRED DFF, CME method.
+  4. QQQ higher low + RVOL ≥ 1.2.
+- **Model states:** FCA-safe wording: No setup / Recession-trap pattern / Pilot condition (Tranche 1) / Full condition (Tranche 2).
+- **Baskets:** US SOXX/ARKK/TQQQ 50/30/20; UK GBP lines SMGB.L / ARCK.L / LQQ3.L, shown in pounds.
+- **Sizer:** 1% risk on the full basket; Tranche 1 = half of SOXX and ARKK, no 3× leg.
+- **Other modules:** lightweight-charts 4.2.3; UK execution clock in ET (NYSE holidays and early closes 2026–27); CPI/NFP warnings from the FRED calendar; rules drawer with an Investment Committee stress-test.
+- **Track record finding (2015–2026, gates 1/2/4):** after pilot signals the basket returned +2.4% over 1 month and +7.9% over 3 months, vs +2.5% / +8.0% on a random day. After "trap" signals it returned +3.1% / +12.9%. **The current rules show no edge.**
+- **Next step (agreed):** a research pass on 1990+ data (Nasdaq-100 + FRED), comparing soft-landing and recession easing cycles. Candidate signals: the 2Y yield peaking or falling below Fed Funds, the FRED high-yield spread trend, real yields, jobless claims, and tech-vs-S&P relative strength. Build on 1990–2012, test out-of-sample on 2013–2026 against the baseline, including drawdowns. Then rebuild the gates from what survives. Avoid "high probability" claims on the public site.
+- **Known gap:** FRED doesn't yet have the Jan 2027 CPI/NFP dates, so the warnings and the bulletin calendar are empty for January. Optional fix: use the BLS schedule as a fallback.
+
+### 14.3 Deep Dive Technical revamp + Strategy Lab (11–15 Dec 2026)
+**Vision (Imran):** Fintiq is fundamentals-first. The Technical section of Deep Dive should:
+1. Tell the story of the stock: how it behaved, where it is now, what the market thinks, whether it's trending up or down, and why a weak business might still be rising.
+2. Later, offer a Playbook of tested strategies for timing entries and exits, with signals and confirmations and FCA-safe wording.
+
+The workflow stays inside Deep Dive: enter a ticker, get everything, then Investment Committee → Trading Journal.
+
+**Strategy Lab round 1 (15 Dec) — `fintiq-api/strategy_lab.py`:**
+- Protected job `/strategy-lab/run?token=`, plus `/status` and `/results` (saved to `/data/strategy_lab_results.json`).
+- Tested 7 fixed-rule strategies on 314 stocks, 2005–2026: trend, dual momentum, 52w-high breakout, VCP, RSI(2), anchored-VWAP pullback, gap & drift.
+- **None beat a random entry of the same holding length.** RSI(2) wins 63% of trades but with no edge, and was positive pre-2016 but negative since.
+- Lesson: the proven anomalies are cross-sectional (ranking stocks) and about risk control, not single-stock timing.
+
+**Agreed phased plan:**
+- **Phase A — charts + Stock Story:** DONE and live.
+- **Phase B — round-2 research** on 4 strategies, judged properly:
+  - Momentum Leader (top-20% rank of 12-1m return + above 200-day);
+  - Trend Guard (200-day; judged on drawdown);
+  - Dip in a Leader (RSI(2)/IBS in momentum leaders);
+  - Fintiq Quality Momentum (Piotroski/ROIC/FCF + momentum + pullback to 50-day).
+  - Rules fixed in advance; design on 2005–2018, judge on 2019–2026; full S&P 500 universe; costs included.
+- **Phase C — Playbook in Deep Dive** with the survivors.
+
+**Phase A — what's live** (`fintiq-api/tech_story.py` + `story`/`chart` fields in `/technical`; `deep-dive.html`):
+- **Full-history data:** `/technical` now loads full price history. Legacy ~3y fields are kept for Risk/Copilot, the 52-week range is fixed to 252 days, and glitchy old LSE history is dropped (`clean_glitches`, daily move > +150% or < −60%).
+- **Pro chart:** TradingView lightweight-charts 4.2.3.
+  - Daily (5 years) / Weekly (full history); ranges 3M to All.
+  - Overlays: SMA 50/200, EMA 21, Bollinger, nearest support/resistance (faint lines).
+  - Earnings (E) and big-gap (≥6%) markers.
+  - RSI and MACD panes synced to the chart, plus an OHLC legend.
+- **Drawing layer:** pen (with pressure), trend line, horizontal level, eraser, 4 colours, clear. Mouse, touch and stylus; saved in `localStorage` per ticker and view.
+- **Fundamentals vs price card:**
+  - 2×2 matrix of quick fundamental check × price trend;
+  - rule-based narrative: the business numbers, what the price is doing, where the 6-month move came from (market / sector / company regression split), forward vs trailing P/E;
+  - "What to check next" list.
+- **Stock Story cards:**
+  - trend across daily / weekly (Weinstein stage) / monthly;
+  - performance vs index and sector ETF;
+  - what the market is saying (relative strength, momentum percentile vs universe via `r12_q` quantiles from the bulletin momentum screen, volume, analysts, short interest);
+  - risk profile (volatility, beta, drawdowns);
+  - entry context (stretch percentile + similar-history 3-month outcomes, nearest zones, ATR, earnings date).
+- **Key price levels table:**
+  - zones from 3 years of swing points, each visit judged ±5 days (held / rejected / broken);
+  - Strong ≥ 70% reactions / Moderate / Weak; strongest 3 per side within ±60%;
+  - includes the 50/200-day averages; restyled.
+- **Old content:** the duplicate Key Levels card was removed. The options flow block and Copilot are kept; Copilot receives the story facts.
+- **Data:** Yahoo, ~15 min delayed; server cache 5 min; session restore up to 4h in the same tab.
+
+**Next session:** confirm the drawing tools with a pen; spot-check SHEL.L and a weak-fundamentals uptrend stock; then Phase B research; then the Phase C Playbook; then Rate Pivot Desk (discuss separately).
+
+**Update 16 Dec 2026 — Phases B/C outcome:**
+- Round 2 (strategy_lab2.py): Momentum Leader, Dip in a Leader and the pullback trigger showed no edge. Trend Guard (200-day, 2-close exit) halves drawdowns but roughly halves return — kept in Deep Dive as a risk tool.
+- Fintiq Quality Momentum looked strong at first (21.7% vs 17.2%), but that was caused by an SEC parsing bug: `_facts_series` used only the first XBRL tag with any data, so post-2018 revenue, gross margin etc. were missed and F-scores were capped. Fixed (tags merged across years; gross margin = revenue − cost of revenue and ROIC = pre-tax + interest fallbacks); `/playbook/diag?ticker=` shows parsed rows.
+- Re-run on corrected data: FQM 17.4% a year vs 16.8% average stock vs 14.1% S&P 500 (t ≈ 0.25); 2019+ 15.2% vs S&P 16.2% → **no edge. FQM withdrawn** from Deep Dive and from `/technical` (Imran: strategies no better than a random S&P 500 stock or the ETF are not shown). The Playbook now shows Trend Guard only; the chart toggle is "Trend Guard out". playbook.py's nightly build still runs (harmless; reusable for future research).
+- learn/fintiq-quality-momentum-research.html is marked WITHDRAWN — do not publish.
+- Deep Dive bug fixed: when the ticker changes, open Technical/Catalyst sections reload; Valuation/Risk/Decision close; stale technical responses are ignored.
+- **Next:** discuss a new strategy in a new session; then Rate Pivot Desk.
 
 ---
 
