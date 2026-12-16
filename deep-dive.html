@@ -1915,6 +1915,22 @@ function _doAnalysis(ticker) {
 
   // Start loading fundamentals in background — section stays collapsed
   _triggerSectionLoad('fundamentals');
+
+  // Sections left open from the previous ticker would otherwise keep showing its data:
+  // reload the ones that load independently; close the ones built from other sections' data
+  // (valuation, risk, decision) so they rebuild for the new ticker when reopened.
+  ['technical', 'catalyst'].forEach(s => {
+    const b = document.getElementById('body-' + s);
+    if (b && b.classList.contains('open')) _triggerSectionLoad(s);
+  });
+  ['valuation', 'risk', 'decision'].forEach(s => {
+    const b = document.getElementById('body-' + s);
+    if (b && b.classList.contains('open')) {
+      b.classList.remove('open');
+      const c = document.getElementById('chev-' + s); if (c) c.classList.remove('open');
+    }
+  });
+  const bar = document.getElementById('dcf-live-bar'); if (bar) bar.style.display = 'none';
 }
 
 function resetSession() {
@@ -3850,12 +3866,13 @@ function loadTechnical() {
   if (!_session.ticker) return;
   document.getElementById('tech-loading').style.display = 'block';
   document.getElementById('tech-content').style.display = 'none';
-  _pollTechnical(0);
+  _pollTechnical(0, _session.ticker);
 }
 
-async function _pollTechnical(attempt) {
+async function _pollTechnical(attempt, tk) {
   const loadEl = document.getElementById('tech-loading');
   const contEl = document.getElementById('tech-content');
+  if (tk !== _session.ticker) return;   // user switched ticker — abandon this poll
   if (attempt > 40) {
     loadEl.style.display = 'none';
     contEl.innerHTML = `<div class="error-block">⚠️ Timed out loading technical data. Please try again.</div>`;
@@ -3867,10 +3884,11 @@ async function _pollTechnical(attempt) {
   if (lbl) lbl.textContent = labels[Math.min(attempt >> 2, labels.length - 1)];
   await new Promise(r => setTimeout(r, attempt === 0 ? 100 : 2000));
   try {
-    const res = await fetch(`${API}/technical?ticker=${_session.ticker}`);
+    const res = await fetch(`${API}/technical?ticker=${encodeURIComponent(tk)}`);
     if (!res.ok) throw new Error(`API ${res.status}`);
     const d = await res.json();
-    if (d.status === 'processing') { _pollTechnical(attempt + 1); return; }
+    if (tk !== _session.ticker) return;   // a newer ticker is loading — don't render this one
+    if (d.status === 'processing') { _pollTechnical(attempt + 1, tk); return; }
     _session.technical = { data: d };
     _saveSession();
     loadEl.style.display = 'none';
@@ -3878,6 +3896,7 @@ async function _pollTechnical(attempt) {
     setStatus('technical', 'done');
     renderTechnical(d);
   } catch(e) {
+    if (tk !== _session.ticker) return;
     loadEl.style.display = 'none';
     contEl.innerHTML = `<div class="error-block">⚠️ ${e.message}</div>`;
     contEl.style.display = 'block';
