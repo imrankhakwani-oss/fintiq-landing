@@ -475,7 +475,8 @@ def _load_fundamentals(tickers: list) -> dict:
     return cache
 
 
-def _quality_panel(fund: dict, index: pd.DatetimeIndex, columns) -> pd.DataFrame:
+def _quality_panel(fund: dict, index: pd.DatetimeIndex, columns, rule=None) -> pd.DataFrame:
+    rule = rule or (lambda r: bool(r["quality"]))
     q = pd.DataFrame(np.nan, index=index, columns=columns, dtype="float32")
     for t in columns:
         rows = sorted(fund.get(t) or [], key=lambda r: r["filed"])
@@ -483,8 +484,79 @@ def _quality_panel(fund: dict, index: pd.DatetimeIndex, columns) -> pd.DataFrame
             st = pd.Timestamp(r["filed"])
             en = pd.Timestamp(rows[k + 1]["filed"]) if k + 1 < len(rows) else st + pd.Timedelta(days=400)
             en = min(en, st + pd.Timedelta(days=400))     # stale after ~13 months with no new 10-K
-            q.loc[(q.index >= st) & (q.index < en), t] = 1.0 if r["quality"] else 0.0
+            q.loc[(q.index >= st) & (q.index < en), t] = 1.0 if rule(r) else 0.0
     return q
+
+
+# ══ robustness grid for Quality Momentum (neighbouring settings, nothing is picked) ══
+ROBUST_FILE = f"{DATA_DIR}/strategy_lab2_robust.json"
+
+
+def _summ(m: dict) -> dict:
+    out = {"avg_names": m.get("avg_names")}
+    for lab in ("all", "pre", "post"):
+        b = m.get(lab) or {}
+        s = b.get("strategy") or {}
+        out[lab] = {"cagr_pct": s.get("cagr_pct"), "sharpe": s.get("sharpe"), "max_dd_pct": s.get("max_dd_pct"),
+                    "universe_cagr_pct": (b.get("universe") or {}).get("cagr_pct"),
+                    "avg_monthly_excess_pct": b.get("avg_monthly_excess_pct"), "t_stat": b.get("t_stat_excess"),
+                    "months_beating_pct": b.get("months_beating_universe_pct")}
+    p = m.get("picks_post") or {}
+    out["picks_post_3m_excess_pct"] = p.get("avg_3m_excess_pct")
+    return out
+
+
+def _run_robust(us: list):
+    try:
+        _state.update(stage="robust: prices")
+        P = _download_panel(us, "US")
+        spy = _bench("SPY")
+        _state.update(stage="robust: fundamentals")
+        fund = _load_fundamentals(list(P["Close"].columns))
+        grid = []
+        for F in (6, 7, 8):
+            for top in (0.20, 0.30, 0.40):
+                grid.append({"f_min": F, "top": top, "roic_min": 0.12})
+        for R in (0.08, 0.16):
+            grid.append({"f_min": 7, "top": 0.30, "roic_min": R})
+        grid.append({"f_min": 7, "top": 1.0, "roic_min": 0.12, "label": "quality only (no momentum rank; above 200-day)"})
+        rows = []
+        for k, g in enumerate(grid):
+            _state.update(stage=f"robust: variant {k + 1}/{len(grid)}")
+            rule = (lambda F, R: (lambda r: r["f"] >= F and r["roic"] is not None and r["roic"] > R and r["fcf_pos"]))(g["f_min"], g["roic_min"])
+            qb = _quality_panel(fund, P["Close"].index, P["Close"].columns, rule) == 1.0
+            m = _momentum_portfolio(P, g["top"], spy, quality=qb, start="2010-01-01")
+            rows.append({**g, **_summ(m)})
+        res = {"version": VERSION, "generated_at": datetime.utcnow().isoformat() + "Z", "start": "2010-01-01",
+               "split": str(SPLIT.date()), "variants": rows,
+               "note": "Neighbouring settings around the original rule (F≥7, top 30%, ROIC>12%). "
+                       "A real effect should hold across most of them; none is selected as 'best'."}
+        with open(ROBUST_FILE, "w") as fh:
+            json.dump(res, fh, default=lambda o: None)
+        _state.update(finished=datetime.utcnow().isoformat() + "Z", stage="robust: done", error=None)
+    except Exception as e:
+        traceback.print_exc()
+        _state.update(error=str(e)[:300], stage="robust: failed")
+    finally:
+        _state["running"] = False
+
+
+def start_robust(us: list) -> dict:
+    with _lock:
+        if _state["running"]:
+            return {"status": "already_running", **_state}
+        _state.update(running=True, stage="robust: starting", note=None, started=datetime.utcnow().isoformat() + "Z",
+                      finished=None, error=None)
+    threading.Thread(target=_run_robust, args=(list(us),), daemon=True).start()
+    return {"status": "started"}
+
+
+def robust_results() -> dict:
+    try:
+        with open(ROBUST_FILE) as fh:
+            return json.load(fh)
+    except Exception:
+        return {"error": "no robustness results yet"}
 
 
 def _quality_momentum(P: dict, fund: dict, bench: pd.Series) -> dict:

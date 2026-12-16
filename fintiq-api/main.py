@@ -2751,6 +2751,16 @@ def strategy_lab2_status():
 def strategy_lab2_results():
     return _strategy_lab2.results()
 
+@app.get("/strategy-lab2/robust")
+def strategy_lab2_robust(token: str = ""):
+    if not REFRESH_TOKEN or token != REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return _strategy_lab2.start_robust(list(dict.fromkeys(_SP500_TICKERS)))
+
+@app.get("/strategy-lab2/robust-results")
+def strategy_lab2_robust_results():
+    return _strategy_lab2.robust_results()
+
 # ── Catalyst Atlas (free tool: catalyst-atlas.html) ──────────────────────────
 # Engine lives in catalyst_atlas.py. Results cached 12h per ticker in Upstash,
 # news labels 30 days, so Tavily + Haiku are only paid on a ticker's first look.
