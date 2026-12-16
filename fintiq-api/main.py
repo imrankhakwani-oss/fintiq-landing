@@ -5693,6 +5693,27 @@ def _run_technical(ticker: str):
 
         tk = yf.Ticker(ticker)
         full = tk.history(period="max")            # full history for the Stock Story + long charts
+        # Yahoo sometimes returns the latest session as a row with no Close (e.g. the morning after,
+        # before its daily bar is finalised). Fill it from the live quote so the chart's last candle
+        # matches the price shown at the top of Deep Dive; drop any other empty rows.
+        try:
+            if full is not None and len(full) > 1 and pd.isna(full['Close'].iloc[-1]):
+                lp = getattr(tk.fast_info, 'last_price', None)
+                if lp:
+                    ix = full.index[-1]
+                    full.loc[ix, 'Close'] = float(lp)
+                    o = full['Open'].iloc[-1]
+                    if pd.isna(o):
+                        full.loc[ix, 'Open'] = float(full['Close'].iloc[-2])
+                    hi, lo = full['High'].iloc[-1], full['Low'].iloc[-1]
+                    full.loc[ix, 'High'] = float(lp) if pd.isna(hi) else max(float(hi), float(lp), float(full.loc[ix, 'Open']))
+                    full.loc[ix, 'Low'] = float(lp) if pd.isna(lo) else min(float(lo), float(lp), float(full.loc[ix, 'Open']))
+                    if pd.isna(full['Volume'].iloc[-1]):
+                        full.loc[ix, 'Volume'] = 0
+            if full is not None:
+                full = full.dropna(subset=['Close'])
+        except Exception:
+            pass
         hist = full.iloc[-756:] if full is not None else full   # legacy fields stay on ~3 years
         if hist is None or hist.empty:
             _tech_jobs[ticker] = {'status': 'error', 'error': f"No price data for {ticker}", 'ts': time.time()}
