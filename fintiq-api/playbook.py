@@ -97,6 +97,10 @@ def _research_summary():
 
 # ── daily build ──────────────────────────────────────────────────────────────────
 def _build_market(P: dict, fund: dict | None, market: str) -> tuple:
+    # Yahoo often returns today's (or yesterday's) row half-empty — drop trailing rows where
+    # most stocks have no close, so every stock is judged on the same, complete day.
+    while len(P["Close"]) > 300 and P["Close"].iloc[-1].notna().mean() < 0.8:
+        P = {k: v.iloc[:-1] for k, v in P.items()}
     c = P["Close"]
     me, rk, lead, sma200 = sl._leaders(P, 0.30)
     r121 = c.shift(21) / c.shift(252) - 1

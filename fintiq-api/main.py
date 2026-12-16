@@ -6000,7 +6000,13 @@ def _run_technical(ticker: str):
                 _tg = _pbk.trend_guard(sc['Close'])
             except Exception as te:
                 print(f"[PLAYBOOK] trend guard {ticker}: {te}", flush=True)
-            playbook = {'fqm': _pbk.get_stock(ticker), 'trend_guard': _tg}
+            _fq = _pbk.get_stock(ticker)
+            # The trend condition is the same rule as Trend Guard; use this request's fresh, correctly
+            # scaled price (pounds for LSE) rather than the nightly table's figure.
+            if _tg and _fq.get('available') and isinstance(_fq.get('trend'), dict):
+                _fq['trend'] = {'pct_vs_200d': _tg['pct_vs_level'], 'level': _tg['level'],
+                                'pass': bool(_tg['pct_vs_level'] is not None and _tg['pct_vs_level'] > 0)}
+            playbook = {'fqm': _fq, 'trend_guard': _tg}
         except Exception as pe:
             print(f"[PLAYBOOK] {ticker}: {pe}", flush=True)
             playbook = {'error': str(pe)[:200]}
