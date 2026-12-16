@@ -6006,7 +6006,7 @@ def _run_technical(ticker: str):
                 _tg = _pbk.trend_guard(sc['Close'])
             except Exception as te:
                 print(f"[PLAYBOOK] trend guard {ticker}: {te}", flush=True)
-            _fq = _pbk.get_stock(ticker)
+            _fq = _pbk.get_stock(ticker, sc['Close'])   # close used only for US stocks outside the S&P 500
             # The trend condition is the same rule as Trend Guard; use this request's fresh, correctly
             # scaled price (pounds for LSE) rather than the nightly table's figure.
             if _tg and _fq.get('available') and isinstance(_fq.get('trend'), dict):

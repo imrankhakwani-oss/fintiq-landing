@@ -4203,6 +4203,10 @@ function _pbCards(pb, cs, price, ticker) {
     else if (f.status_today === 'met') badge = `<span class="pb-badge warn">Not yet · would qualify today</span>`;
     else badge = `<span class="pb-badge not">Conditions not met</span>`;
     h += `<div class="pb-head"><div class="pb-title">Fintiq Quality Momentum<small>Strong business (from SEC filings) + strong price momentum + uptrend · reviewed monthly</small></div>${badge}</div>`;
+    if (f.in_universe === false) {
+      h += `<div style="margin:6px 0 8px;padding:9px 11px;border:1px solid rgba(245,158,11,.55);background:rgba(245,158,11,.10);border-radius:8px;font-size:0.76rem;line-height:1.55">
+        ⚠️ <b>${T} is not in the S&amp;P 500, so it is outside the strategy's research.</b> ${f.note || ''} Smaller companies tend to move more sharply and can behave differently, so treat this check as information only.</div>`;
+    }
     if (!isUK) {
       h += `<div class="ts-p">Official status at the last review (${_tsD(rv.last_review)}): <b>${f.status_official === 'met' ? 'conditions met' : 'conditions not met'}</b>. If the review were today: <b>${f.status_today === 'met' ? 'met' : 'not met'}</b>. Next review: <b>${_tsD(rv.next_review)}</b>.</div>`;
     }
@@ -4233,10 +4237,11 @@ function _pbCards(pb, cs, price, ticker) {
     if (hi && hi.months_reviewed) {
       h += `<div class="pb-box"><h5>${T}'s history with this strategy (since 2010)</h5>Met the conditions in <b>${hi.months_in} of ${hi.months_reviewed}</b> monthly reviews, in <b>${hi.spell_count}</b> separate spell${hi.spell_count === 1 ? '' : 's'}.
         ${hi.avg_excess_per_spell_pct != null ? ` Completed spells beat the average large stock in <b>${hi.spells_beating_average_pct}%</b> of cases, by <b>${_tsN(hi.avg_excess_per_spell_pct, 1, ' pts')}</b> on average.` : ''}
-        ${(hi.spells || []).length ? `<div class="kl-sub" style="margin-top:8px;font-size:0.7rem;color:var(--dim)">Each row is one period when ${T} met <b>all five</b> conditions. <b>Entered</b> = the month-end review where it first qualified (the strategy would buy); <b>Left</b> = the first later review where any condition failed (the strategy would sell). The last three columns compare ${T}'s price change over that period with the average large US stock.</div>
+        ${(hi.spells || []).length ? `<div class="kl-sub" style="margin-top:8px;font-size:0.7rem;color:var(--dim)">Each row is one period when ${T} met <b>all five</b> conditions. <b>Entered</b> = the month-end review where it first qualified (the strategy would buy); <b>Left</b> = the first later review where any condition failed (the strategy would sell). The return columns compare ${T}'s price change over that period with the index and with the average large stock.</div>
           ${(() => { const lastSp = hi.spells[hi.spells.length - 1]; return lastSp && lastSp.end && f.status_official !== 'met' ? `<div class="kl-sub" style="margin-top:4px;font-size:0.7rem;color:var(--gold)">${T} has not met all five conditions at any review since ${_tsD(lastSp.end)}.</div>` : ''; })()}
-          <div style="overflow-x:auto;margin-top:6px"><table class="ts-tbl kl-tbl" style="min-width:480px"><tr><th>Entered</th><th>Left</th><th>Months held</th><th>${T} return</th><th>Average stock</th><th>${T} ahead by</th></tr>
-          ${hi.spells.slice().reverse().map(s => `<tr><td class="kl-num">${_tsD(s.start)}</td><td class="kl-num">${s.end ? _tsD(s.end) : '<i>still in</i>'}</td><td class="kl-num">${s.months}</td><td class="kl-num ${_tsC(s.ret_pct)}">${_tsN(s.ret_pct)}</td><td class="kl-num">${_tsN(s.universe_pct)}</td><td class="kl-num ${_tsC(s.excess_pct)}">${_tsN(s.excess_pct, 1, ' pts')}</td></tr>`).join('')}</table></div>` : ''}
+          <div style="overflow-x:auto;margin-top:6px"><table class="ts-tbl kl-tbl" style="min-width:560px"><tr><th>Entered</th><th>Left</th><th>Months held</th><th>${T} return</th><th>${f.market === 'uk' ? 'FTSE 100' : 'S&amp;P 500'}</th><th>Average stock</th><th>${T} ahead of average by</th></tr>
+          ${hi.spells.slice().reverse().map(s => `<tr><td class="kl-num">${_tsD(s.start)}</td><td class="kl-num">${s.end ? _tsD(s.end) : '<i>still in</i>'}</td><td class="kl-num">${s.months}</td><td class="kl-num ${_tsC(s.ret_pct)}">${_tsN(s.ret_pct)}</td><td class="kl-num">${s.index_pct != null ? _tsN(s.index_pct) : '—'}</td><td class="kl-num">${_tsN(s.universe_pct)}</td><td class="kl-num ${_tsC(s.excess_pct)}">${_tsN(s.excess_pct, 1, ' pts')}</td></tr>`).join('')}</table></div>
+          <div class="kl-sub" style="margin-top:4px">${f.market === 'uk' ? 'FTSE 100' : 'S&amp;P 500'} = the index itself (${f.market === 'uk' ? 'via the iShares FTSE 100 ETF' : 'via the SPY ETF'}, including dividends); average stock = the equal-weighted average of all large companies in the universe.</div>` : ''}
         <div class="kl-sub" style="margin-top:4px">One stock's history is a small sample — use it as context, not proof.</div></div>`;
     }
     if (rs.cagr_pct != null) {
