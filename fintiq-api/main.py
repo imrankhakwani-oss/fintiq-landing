@@ -2761,6 +2761,19 @@ def strategy_lab2_robust(token: str = ""):
 def strategy_lab2_robust_results():
     return _strategy_lab2.robust_results()
 
+# ── Strategy Playbook daily build (cron-job.org: once a day after the US close) ──
+import playbook as _playbook
+
+@app.get("/playbook/refresh")
+def playbook_refresh(token: str = ""):
+    if not REFRESH_TOKEN or token != REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return _playbook.start_build(list(dict.fromkeys(_SP500_TICKERS)), list(dict.fromkeys(_INDEX_TICKERS["ftse100"])))
+
+@app.get("/playbook/status")
+def playbook_status():
+    return _playbook.status()
+
 # ── Catalyst Atlas (free tool: catalyst-atlas.html) ──────────────────────────
 # Engine lives in catalyst_atlas.py. Results cached 12h per ticker in Upstash,
 # news labels 30 days, so Tavily + Haiku are only paid on a ticker's first look.
@@ -5978,6 +5991,20 @@ def _run_technical(ticker: str):
             print(f"[TECH STORY] {ticker}: {se}", flush=True)
             story = {'error': str(se)[:200]}
 
+        # ── Strategy Playbook (playbook.py): precomputed FQM row + per-stock Trend Guard ──
+        playbook = None
+        try:
+            import playbook as _pbk
+            _tg = None
+            try:
+                _tg = _pbk.trend_guard(sc['Close'])
+            except Exception as te:
+                print(f"[PLAYBOOK] trend guard {ticker}: {te}", flush=True)
+            playbook = {'fqm': _pbk.get_stock(ticker), 'trend_guard': _tg}
+        except Exception as pe:
+            print(f"[PLAYBOOK] {ticker}: {pe}", flush=True)
+            playbook = {'error': str(pe)[:200]}
+
         result = {
             'ticker': ticker,
             'dates':  dates_arr,
@@ -6018,6 +6045,7 @@ def _run_technical(ticker: str):
             'options': opts,
             'story': story,
             'chart': chart,
+            'playbook': playbook,
         }
 
         # clean NaN/None

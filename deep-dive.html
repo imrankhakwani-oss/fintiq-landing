@@ -378,6 +378,22 @@ a{color:var(--gold);text-decoration:none}
 .ts-tbl th:first-child,.ts-tbl td:first-child{text-align:left}
 .ts-tbl td{padding:5px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,0.04)}
 .ts-pos{color:var(--green)}.ts-neg{color:var(--red)}
+.pb-intro{font-size:0.74rem;color:var(--dim);margin:-2px 0 10px;line-height:1.6}
+.pb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pb-title{font-size:0.95rem;font-weight:800;color:var(--text)}
+.pb-title small{display:block;font-size:0.66rem;font-weight:500;color:var(--muted);margin-top:2px}
+.pb-badge{font-size:0.7rem;font-weight:800;padding:4px 10px;border-radius:12px;white-space:nowrap}
+.pb-badge.met{background:rgba(16,185,129,.15);color:#6ee7b7;border:1px solid rgba(16,185,129,.4)}
+.pb-badge.not{background:rgba(148,163,184,.1);color:#cbd5e1;border:1px solid rgba(148,163,184,.3)}
+.pb-badge.warn{background:rgba(245,166,35,.12);color:var(--gold);border:1px solid rgba(245,166,35,.4)}
+.pb-badge.out{background:rgba(239,68,68,.12);color:#fca5a5;border:1px solid rgba(239,68,68,.4)}
+.pb-gate{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.04);font-size:0.76rem;color:var(--dim)}
+.pb-gate b{color:var(--text)}
+.pb-gate .ic{width:18px;flex-shrink:0;text-align:center}
+.pb-box{background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);border-radius:8px;padding:9px 11px;margin-top:10px;font-size:0.75rem;color:var(--dim);line-height:1.6}
+.pb-box b{color:var(--text)}
+.pb-box h5{font-size:0.66rem;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);margin:0 0 4px;font-weight:700}
+.pb-chip{display:inline-block;font-size:0.66rem;padding:2px 7px;border-radius:8px;margin:2px 4px 2px 0;border:1px solid rgba(255,255,255,0.08)}
 .kl-tbl{min-width:640px}
 .kl-tbl th{white-space:nowrap}
 .kl-tbl td{padding:9px 8px;vertical-align:middle}
@@ -3940,11 +3956,14 @@ function renderTechnical(d) {
     <div class="pc-sublbl" id="pcRsiLbl">RSI (14)</div><div class="pc-sub" id="pcRsi"></div>
     <div class="pc-sublbl" id="pcMacdLbl">MACD (12 · 26 · 9)</div><div class="pc-sub" id="pcMacd"></div>
     <div id="pcZones"></div>
-    <div class="pc-src">Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
+    <div class="pc-src"><b style="color:var(--dim)">Strategy history</b> (toggle): gold shading = periods when the stock met the Fintiq Quality Momentum conditions; faint red = Trend Guard "out" periods (last ~5 years).<br>Daily = last ~5 years of daily candles; Weekly = full history. Drag the chart to pan; pinch or drag the price axis to zoom. Source: Yahoo Finance (adjusted, ~15 min delayed).</div>
   </div>`;
 
   // ── Stock Story cards ──
   if (st) { st._price = curr; html += _tsCards(st, cs); }
+
+  // ── Strategy Playbook (Fintiq Quality Momentum + Trend Guard) ──
+  if (d.playbook && !d.playbook.error) html += _pbCards(d.playbook, cs, curr, _session.ticker || d.ticker || '');
 
   // ── Stats grid ──
   html += `<div class="tech-grid" style="grid-template-columns:1fr">
@@ -4142,8 +4161,84 @@ function _tsCards(st, cs) {
     <div class="ts-row"><span>52-week range</span><span>${_tsPx(lv.low_52w, cs)} – ${_tsPx(lv.high_52w, cs)}</span></div>
     <div class="ts-row"><span>Typical daily range (ATR 14)</span><span>${lv.atr != null ? _tsPx(lv.atr, cs) + ` (${lv.atr_pct}% of price)` : '—'}</span></div>
     ${earn}
-    <div class="ts-src">Descriptive statistics from past prices — not a recommendation or forecast. Trading strategies with entry and exit rules will appear here in a later update. ${st.sources || ''}</div></div>`;
+    <div class="ts-src">Descriptive statistics from past prices — not a recommendation or forecast. Rule-based strategies are in the Strategy Playbook below. ${st.sources || ''}</div></div>`;
   return h + `</div>`;
+}
+
+// ════════════════════════════════════════════════════════════
+//  TECHNICAL · Strategy Playbook (FQM + Trend Guard)
+// ════════════════════════════════════════════════════════════
+function _pbCards(pb, cs, price, ticker) {
+  const f = pb.fqm || {}, tg = pb.trend_guard;
+  const T = (ticker || '').toUpperCase().replace('.L', '');
+  const ok = b => b === true ? '✅' : b === false ? '❌' : '➖';
+  let h = `<div class="sub-label" style="margin-top:6px">Strategy Playbook</div>
+    <div class="pb-intro">Rule-based strategies tested on 15–20 years of data. Each card shows whether the strategy's conditions are met for ${T} and what happened historically — it is not a recommendation. Check the business (Business Analysis, Valuation, Catalysts) before relying on any strategy signal.</div>
+    <div class="ts-grid">`;
+
+  // ── Fintiq Quality Momentum ──
+  h += `<div class="ts-card wide">`;
+  const rv = f.review || {}, rs = f.research || {}, ty = f.typical_spell || {};
+  if (!f.available) {
+    h += `<div class="pb-head"><div class="pb-title">Fintiq Quality Momentum</div><span class="pb-badge not">Not available</span></div>
+      <div class="ts-p">${f.reason || 'No data.'}</div>`;
+  } else {
+    const isUK = f.market === 'uk';
+    let badge;
+    if (isUK) badge = `<span class="pb-badge not">US stocks only</span>`;
+    else if (f.status_official === 'met' && f.status_today === 'met') badge = `<span class="pb-badge met">Conditions met</span>`;
+    else if (f.status_official === 'met') badge = `<span class="pb-badge warn">Met · at risk at next review</span>`;
+    else if (f.status_today === 'met') badge = `<span class="pb-badge warn">Not yet · would qualify today</span>`;
+    else badge = `<span class="pb-badge not">Conditions not met</span>`;
+    h += `<div class="pb-head"><div class="pb-title">Fintiq Quality Momentum<small>Strong business (from SEC filings) + strong price momentum + uptrend · reviewed monthly</small></div>${badge}</div>`;
+    if (!isUK) {
+      h += `<div class="ts-p">Official status at the last review (${_tsD(rv.last_review)}): <b>${f.status_official === 'met' ? 'conditions met' : 'conditions not met'}</b>. If the review were today: <b>${f.status_today === 'met' ? 'met' : 'not met'}</b>. Next review: <b>${_tsD(rv.next_review)}</b>.</div>`;
+    }
+    const q = f.quality || {}, m = f.momentum || {}, t = f.trend || {};
+    const better = m.beats_pct != null ? 100 - m.beats_pct : null;
+    h += `<div style="margin-top:6px">`;
+    if (q.available) {
+      h += `<div class="pb-gate"><span class="ic">${ok(q.f_pass)}</span><span><b>Business quality:</b> Piotroski F-score <b>${q.f_score}/9</b> (needs 7 or more) — from the annual report filed ${_tsD(q.filed)}${q.fresh ? '' : ' <i>(over 13 months old — treated as not met)</i>'}.</span></div>
+        <div class="pb-gate"><span class="ic">${ok(q.roic_pass)}</span><span><b>Return on capital:</b> about <b>${q.roic_pct != null ? q.roic_pct + '%' : '—'}</b> (needs above 12%).</span></div>
+        <div class="pb-gate"><span class="ic">${ok(q.fcf_pass)}</span><span><b>Free cash flow:</b> <b>${q.fcf_positive ? 'positive' : 'negative'}</b> (needs to be positive).</span></div>`;
+    } else {
+      h += `<div class="pb-gate"><span class="ic">➖</span><span><b>Business quality:</b> ${isUK ? 'not available — the quality test uses US SEC filings, so this strategy covers US stocks only. Momentum and trend are shown for information.' : 'no recent annual filing found in SEC data.'}</span></div>`;
+    }
+    h += `<div class="pb-gate"><span class="ic">${ok(m.pass)}</span><span><b>Momentum:</b> <b>${_tsN(m.r12_1_pct)}</b> over the past year (excluding the last month). ${better != null ? `<b>${better}%</b> of large companies did better; to qualify it must be in the best 30%.` : ''}</span></div>
+      <div class="pb-gate" style="border-bottom:none"><span class="ic">${ok(t.pass)}</span><span><b>Trend:</b> price is <b>${_tsN(t.pct_vs_200d)}</b> ${t.pct_vs_200d >= 0 ? 'above' : 'vs'} its 200-day average (${_tsPx(t.level, cs)}); needs to be above it.</span></div></div>`;
+    h += `<div class="pb-box"><h5>How the strategy works</h5>A stock <b>enters</b> at a month-end review when all five conditions are met and <b>leaves</b> at the first review when any condition fails. There is no fixed holding period.
+      ${ty.median_months != null ? ` Historically, stocks stayed in for a median of <b>${ty.median_months} months</b> (average ${ty.mean_months}); ${ty.pct_1_month}% left after one month and ${ty.pct_6_months_plus}% stayed 6 months or more.` : ''}
+      Because it is reviewed monthly, it can react slowly to a sudden fall — the Trend Guard card below reacts within days.</div>`;
+    const hi = f.history;
+    if (hi && hi.months_reviewed) {
+      h += `<div class="pb-box"><h5>${T}'s history with this strategy (since 2010)</h5>Met the conditions in <b>${hi.months_in} of ${hi.months_reviewed}</b> monthly reviews, in <b>${hi.spell_count}</b> separate spell${hi.spell_count === 1 ? '' : 's'}.
+        ${hi.avg_excess_per_spell_pct != null ? ` Completed spells beat the average large stock in <b>${hi.spells_beating_average_pct}%</b> of cases, by <b>${_tsN(hi.avg_excess_per_spell_pct, 1, ' pts')}</b> on average.` : ''}
+        ${(hi.spells || []).length ? `<div style="overflow-x:auto;margin-top:6px"><table class="ts-tbl kl-tbl" style="min-width:480px"><tr><th>In from</th><th>Out at</th><th>Months</th><th>${T}</th><th>Average stock</th><th>Difference</th></tr>
+          ${hi.spells.slice().reverse().map(s => `<tr><td class="kl-num">${_tsD(s.start)}</td><td class="kl-num">${s.end ? _tsD(s.end) : '<i>still in</i>'}</td><td class="kl-num">${s.months}</td><td class="kl-num ${_tsC(s.ret_pct)}">${_tsN(s.ret_pct)}</td><td class="kl-num">${_tsN(s.universe_pct)}</td><td class="kl-num ${_tsC(s.excess_pct)}">${_tsN(s.excess_pct, 1, ' pts')}</td></tr>`).join('')}</table></div>` : ''}
+        <div class="kl-sub" style="margin-top:4px">One stock's history is a small sample — use it as context, not proof.</div></div>`;
+    }
+    if (rs.cagr_pct != null) {
+      h += `<div class="pb-box"><h5>Research record — all US large caps, 2010–2026</h5>Strategy portfolio <b>${rs.cagr_pct}% a year</b> vs <b>${rs.universe_cagr_pct}%</b> for the average large stock and <b>${rs.index_cagr_pct}%</b> for the S&amp;P 500 (worst fall ${rs.max_dd_pct}%; about ${Math.round(rs.avg_names || 0)} stocks held at a time). Since 2019 — data the rules were not designed on — <b>${rs.post2019_cagr_pct}%</b> vs <b>${rs.post2019_universe_cagr_pct}%</b>. ${rs.robustness ? rs.robustness + '.' : ''}
+        <br><b>Evidence: moderate</b> — the results are consistent but not statistically conclusive. Tests use today's index members (survivorship bias flatters results), include trading costs, and past performance is not a guide to future returns.</div>`;
+    }
+  }
+  h += `</div>`;
+
+  // ── Trend Guard ──
+  h += `<div class="ts-card wide">`;
+  if (!tg) {
+    h += `<div class="pb-head"><div class="pb-title">Trend Guard</div><span class="pb-badge not">Not enough history</span></div>`;
+  } else {
+    const st = tg.stats || {}, bh = st.buy_hold || {}, g = st.trend_guard || {};
+    h += `<div class="pb-head"><div class="pb-title">Trend Guard<small>A risk tool: stay in while the price is above its 200-day average</small></div>
+      <span class="pb-badge ${tg.state === 'in' ? 'met' : 'out'}">${tg.state === 'in' ? 'In' : 'Out'}${tg.since ? ' since ' + _tsD(tg.since) : ''}</span></div>
+      <div class="pb-gate"><span class="ic">${tg.state === 'in' ? '✅' : '❌'}</span><span><b>Exit / re-entry level:</b> the 200-day average, now <b>${_tsPx(tg.level, cs)}</b>. The price is <b>${_tsN(tg.pct_vs_level)}</b> ${tg.pct_vs_level >= 0 ? 'above' : 'from'} it. ${tg.rule}</span></div>
+      <div class="pb-box"><h5>${T} over the last ${tg.years} years</h5>Buy-and-hold: worst fall <b class="ts-neg">${bh.max_dd_pct}%</b>, <b>${bh.cagr_pct}%</b> a year. With Trend Guard: worst fall <b class="ts-neg">${g.max_dd_pct}%</b>, <b>${g.cagr_pct}%</b> a year, invested ${st.time_in_pct}% of the time (${tg.switch_count} switches).
+        ${(tg.switches || []).length ? `<div style="margin-top:6px">${tg.switches.slice().reverse().map(s => `<span class="pb-chip" style="color:${s.action === 'in' ? '#6ee7b7' : '#fca5a5'}">${s.action === 'in' ? 'In' : 'Out'} ${_tsD(s.date)} · ${_tsPx(s.price, cs)}</span>`).join('')}</div>` : ''}</div>
+      <div class="pb-box"><h5>The trade-off (research, all US large caps 2004–2026)</h5>Trend Guard roughly <b>halved the worst falls</b> (portfolio −50% → −24%) but also roughly <b>halved the return</b> (about 16% → 8% a year); risk-adjusted results were about the same. It suits investors who prioritise avoiding deep losses over maximising return. It acts late by design and can switch in and out in choppy markets.</div>`;
+  }
+  h += `</div></div>`;
+  return h;
 }
 
 // ════════════════════════════════════════════════════════════
@@ -4154,8 +4249,9 @@ const _PC_OV = [
   { k: 'fast', d: 'SMA 50', w: 'SMA 10w', col: '#38bdf8' }, { k: 'slow', d: 'SMA 200', w: 'SMA 40w', col: '#f472b6' },
   { k: 'ema', d: 'EMA 21', w: 'SMA 30w', col: '#facc15' }, { k: 'bb', d: 'Bollinger 20', w: 'Bollinger 20', col: '#94a3b8' },
   { k: 'lv', d: 'Support / Resistance', w: 'Support / Resistance', col: '#10b981' },
-  { k: 'ev', d: 'Earnings & big gaps', w: 'Earnings & big gaps', col: '#f5a623' }];
-_pc.ov.ev = true;
+  { k: 'ev', d: 'Earnings & big gaps', w: 'Earnings & big gaps', col: '#f5a623' },
+  { k: 'sh', d: 'Strategy history', w: 'Strategy history', col: '#fbbf24' }];
+_pc.ov.ev = true; _pc.ov.sh = false;
 
 function _pcSMA(a, n) { const o = Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
 function _pcEMA(a, n) { const o = []; const k = 2 / (n + 1); let p = a[0]; for (let i = 0; i < a.length; i++) { p = i ? a[i] * k + p * (1 - k) : a[0]; o.push(p); } return o; }
@@ -4234,6 +4330,7 @@ function _buildProChart(d) {
   _pc.levels = d.story && !d.story.error ? d.story.levels : null;
   _pc.mas = { ma50: d.trend?.ma50, ma200: d.trend?.ma200 };
   _pc.events = d.story && !d.story.error ? (d.story.events || []) : [];
+  _pc.pb = d.playbook && !d.playbook.error ? d.playbook : null;
   const cur = (_session.fundamentals?.data?.overview || {}).currency;
   _pc.cs = cur === 'GBP' ? '£' : cur === 'EUR' ? '€' : '$';
   _pcChips(); _pcDraw(); _pcZonesTable();
@@ -4255,6 +4352,18 @@ function _pcDraw() {
     handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true } });
 
   const main = LW.createChart(document.getElementById('pcMain'), opts(true));
+  // Strategy history shading (drawn first so it sits behind the candles):
+  // gold = Fintiq Quality Momentum spells · faint red = Trend Guard "out" periods (last ~5 years)
+  if (_pc.ov.sh && _pc.pb) {
+    const fs = (_pc.pb.fqm && _pc.pb.fqm.history && _pc.pb.fqm.history.spells) || [];
+    const tgs = (_pc.pb.trend_guard && _pc.pb.trend_guard.spans) || [];
+    const inS = (t, arr) => arr.some(s => t >= s.start && (!s.end || t < s.end));
+    const tgFrom = tgs.length ? tgs[0].start : null;
+    const bg = main.addHistogramSeries({ priceScaleId: 'bg', lastValueVisible: false, priceLineVisible: false, priceFormat: { type: 'volume' } });
+    bg.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 } });
+    bg.setData(bars.map(b => inS(b.time, fs) ? { time: b.time, value: 1, color: 'rgba(245,166,35,0.13)' }
+      : (tgFrom && b.time >= tgFrom && !inS(b.time, tgs)) ? { time: b.time, value: 1, color: 'rgba(239,68,68,0.07)' } : { time: b.time }));
+  }
   const cs = main.addCandlestickSeries({ upColor: '#10b981', downColor: '#ef4444', borderVisible: false, wickUpColor: '#10b981', wickDownColor: '#ef4444', priceFormat: pf });
   cs.setData(bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
   cs.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } });
