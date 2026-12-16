@@ -361,8 +361,8 @@ a{color:var(--gold);text-decoration:none}
 .pc-sub{height:110px;width:100%;margin-top:6px}
 .pc-sublbl{font-size:0.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:6px}
 .pc-src{font-size:0.6rem;color:var(--muted);margin-top:6px}
-.ts-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
-.ts-card{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.ts-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:14px}
+.ts-card{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;min-width:0}
 .ts-card.wide{grid-column:1/-1}
 .ts-h{font-size:0.62rem;text-transform:uppercase;letter-spacing:.07em;color:var(--gold);font-weight:700;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
 .ts-h span{color:var(--muted);font-weight:500;text-transform:none;letter-spacing:0}
@@ -429,7 +429,19 @@ a{color:var(--gold);text-decoration:none}
 .ts-stage{display:flex;gap:4px;margin:6px 0}
 .ts-stage div{flex:1;text-align:center;font-size:0.6rem;padding:5px 2px;border-radius:5px;background:rgba(255,255,255,0.03);color:var(--muted);border:1px solid rgba(255,255,255,0.05)}
 .ts-stage div.act{background:var(--gold2);color:var(--gold);border-color:rgba(245,166,35,.5);font-weight:700}
-@media(max-width:700px){.ts-grid{grid-template-columns:1fr}.pc-main{height:300px}.ts-matrix{max-width:none}}
+@media(max-width:700px){
+  .ts-grid{grid-template-columns:minmax(0,1fr)}
+  .pc-main{height:300px}.ts-matrix{max-width:none}
+  .ts-card{padding:12px 11px}
+  .pb-head{flex-direction:column;align-items:flex-start;gap:6px}
+  .pb-title{font-size:0.9rem}
+  .pb-box{padding:9px 9px;font-size:0.74rem}
+  .pb-gate{font-size:0.75rem}
+  .pb-intro{font-size:0.72rem}
+  .ts-row{flex-direction:column;gap:2px}
+  .ts-row span:last-child{text-align:left}
+  .pc-bar{gap:5px}
+}
 .tech-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
 .tech-card{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .tech-card-title{font-size:0.6rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:8px}
