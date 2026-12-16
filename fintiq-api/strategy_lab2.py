@@ -352,26 +352,38 @@ _TAGS = {
     "ni": (["NetIncomeLoss", "ProfitLoss"], "USD", True),
     "cfo": (["NetCashProvidedByUsedInOperatingActivities",
              "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"], "USD", True),
-    "capex": (["PaymentsToAcquirePropertyPlantAndEquipment"], "USD", True),
-    "rev": (["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"], "USD", True),
+    "capex": (["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"], "USD", True),
+    "rev": (["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
+             "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"], "USD", True),
     "gp": (["GrossProfit"], "USD", True),
+    "cogs": (["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices",
+              "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"], "USD", True),
     "opinc": (["OperatingIncomeLoss"], "USD", True),
-    "shares": (["WeightedAverageNumberOfSharesOutstandingBasic"], "shares", True),
+    "pretax": (["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+                "IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic"], "USD", True),
+    "intexp": (["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt"], "USD", True),
+    "shares": (["WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfDilutedSharesOutstanding"], "shares", True),
     "assets": (["Assets"], "USD", False),
     "ca": (["AssetsCurrent"], "USD", False),
     "cl": (["LiabilitiesCurrent"], "USD", False),
-    "ltd": (["LongTermDebtNoncurrent", "LongTermDebt"], "USD", False),
-    "eq": (["StockholdersEquity"], "USD", False),
+    "ltd": (["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations",
+             "LongTermDebtAndCapitalLeaseObligationsNoncurrent", "LongTermDebtAndFinanceLeaseObligationsNoncurrent"], "USD", False),
+    "eq": (["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD", False),
 }
 
 
 def _facts_series(facts: dict, tags, unit, duration) -> dict:
+    """Annual (10-K, FY) values by period end, earliest filing first (point-in-time).
+    Companies switch XBRL tags over the years (e.g. Revenues → RevenueFromContractWith… after 2018),
+    so every listed tag is read and merged: for each year the first tag in the list that has it wins."""
     g = facts.get("facts", {}).get("us-gaap", {})
+    out = {}
     for tag in tags:
         if tag not in g:
             continue
         items = g[tag].get("units", {}).get(unit) or []
-        out = {}
+        got = {}
         for it in items:
             if it.get("form") not in ("10-K", "10-K/A") or it.get("fp") != "FY":
                 continue
@@ -385,17 +397,30 @@ def _facts_series(facts: dict, tags, unit, duration) -> dict:
                 days = (date.fromisoformat(end) - date.fromisoformat(st)).days
                 if days < 330 or days > 400:
                     continue
-            if end not in out or filed < out[end][1]:
-                out[end] = (float(it["val"]), filed)
-        if out:
-            return out
-    return {}
+            if end not in got or filed < got[end][1]:
+                got[end] = (float(it["val"]), filed)
+        for end, v in got.items():
+            if end not in out:
+                out[end] = v
+    return out
 
 
 def _quality_rows(facts: dict) -> list:
     S = {k: _facts_series(facts, *v) for k, v in _TAGS.items()}
     ends = sorted(S["ni"].keys())
-    g = lambda k, e: S[k][e][0] if e in S[k] else None
+    _g = lambda k, e: S[k][e][0] if e in S[k] else None
+
+    def g(k, e):
+        v = _g(k, e)
+        if v is not None:
+            return v
+        if k == "gp":                       # gross profit not tagged → revenue − cost of revenue
+            rv, cg = _g("rev", e), _g("cogs", e)
+            return rv - cg if rv is not None and cg is not None else None
+        if k == "opinc":                    # operating income not tagged → pre-tax profit + interest expense
+            pt = _g("pretax", e)
+            return pt + (_g("intexp", e) or 0) if pt is not None else None
+        return None
     rows = []
     for e in ends:
         ed = date.fromisoformat(e)
@@ -414,8 +439,11 @@ def _quality_rows(facts: dict) -> list:
             nip, ap = g("ni", p), g("assets", p)
             if nip is not None and ap:
                 tests["roa_up"] = bool(roa > nip / ap)
-                lev, levp = (g("ltd", e) or 0) / a, (g("ltd", p) or 0) / ap
-                tests["leverage_down"] = bool(lev < levp)
+                le, lp = g("ltd", e), g("ltd", p)
+                if le is not None or lp is not None:
+                    lev, levp = (le or 0) / a, (lp or 0) / ap
+                    # reported as zero both years = debt-free, no new borrowing → passes
+                    tests["leverage_down"] = bool(lev < levp or (le == 0 and lp == 0))
                 rv, rvp = g("rev", e), g("rev", p)
                 if rv and rvp:
                     tests["asset_turnover_up"] = bool((rv / a) > (rvp / ap))

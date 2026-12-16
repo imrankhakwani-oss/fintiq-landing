@@ -2775,6 +2775,19 @@ def playbook_refresh(token: str = "", force: int = 0):
 def playbook_status():
     return _playbook.status()
 
+@app.get("/playbook/diag")
+def playbook_diag(ticker: str = ""):
+    """Data check: the annual quality rows parsed live from SEC for one US ticker."""
+    t = (ticker or "").upper().strip()[:10]
+    if not t or "." in t:
+        raise HTTPException(status_code=400, detail="US ticker required")
+    rows = _playbook._fund_rows(t)
+    return {"ticker": t, "n": len(rows),
+            "rows": [{"end": r["end"], "filed": r["filed"], "f": r["f"],
+                      "roic": round(r["roic"] * 100, 1) if r["roic"] is not None else None,
+                      "fcf_pos": bool(r["fcf_pos"]),
+                      "missing": [k for k, v in r["tests"].items() if v is None]} for r in rows]}
+
 # ── Catalyst Atlas (free tool: catalyst-atlas.html) ──────────────────────────
 # Engine lives in catalyst_atlas.py. Results cached 12h per ticker in Upstash,
 # news labels 30 days, so Tavily + Haiku are only paid on a ticker's first look.
