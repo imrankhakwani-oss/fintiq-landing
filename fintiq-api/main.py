@@ -5899,7 +5899,12 @@ def _run_technical(ticker: str):
         # ── Options analytics ──
         opts = {}
         try:
-            exps = tk.options
+            exps = list(tk.options or [])
+            # Skip expiries less than ~7 days away: their implied volatility is often reported as ~0%
+            _cut = (datetime.now() + timedelta(days=6)).strftime('%Y-%m-%d')
+            _later = [e for e in exps if e >= _cut]
+            if _later:
+                exps = _later + [e for e in exps if e not in _later]
             if exps:
                 chain = tk.option_chain(exps[0])
                 calls = chain.calls.copy()
