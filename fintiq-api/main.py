@@ -2731,6 +2731,26 @@ def strategy_lab_status():
 def strategy_lab_results():
     return _strategy_lab.results()
 
+# ── Strategy Lab round 2 (Phase B): Momentum Leader, Trend Guard, Dip in a Leader,
+#    Fintiq Quality Momentum (EDGAR point-in-time). ~20-40 min in a background thread.
+import strategy_lab2 as _strategy_lab2
+
+@app.get("/strategy-lab2/run")
+def strategy_lab2_run(token: str = ""):
+    if not REFRESH_TOKEN or token != REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    us = list(dict.fromkeys(_SP500_TICKERS))
+    uk = list(dict.fromkeys(_INDEX_TICKERS["ftse100"]))
+    return _strategy_lab2.start_job(us, uk)
+
+@app.get("/strategy-lab2/status")
+def strategy_lab2_status():
+    return _strategy_lab2.status()
+
+@app.get("/strategy-lab2/results")
+def strategy_lab2_results():
+    return _strategy_lab2.results()
+
 # ── Catalyst Atlas (free tool: catalyst-atlas.html) ──────────────────────────
 # Engine lives in catalyst_atlas.py. Results cached 12h per ticker in Upstash,
 # news labels 30 days, so Tavily + Haiku are only paid on a ticker's first look.
