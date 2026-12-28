@@ -1774,7 +1774,7 @@ function render(d,md){
   document.getElementById('equityFlow').textContent=d.equity_flow||'—';
   document.getElementById('overnightWires').textContent=d.overnight_wires||'—';
   if(d.generated_at)try{const el=document.getElementById('bulletin-jsonld');const o=JSON.parse(el.textContent);o.datePublished=o.dateModified=d.generated_at;el.textContent=JSON.stringify(o);}catch(e){}
-  if(tc.headline)document.title=tc.headline.slice(0,80)+' — Fintiq';
+  // Keep the static <title> (stable for SEO and browser tabs) — do not overwrite it with the daily headline.
   document.getElementById('ldr').style.display='none';
   document.getElementById('callText').style.cssText=''; // reset placeholder style
   // Load EPS tracker async — doesn't block page render
