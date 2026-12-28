@@ -9889,7 +9889,7 @@ async def create_checkout_session(request: Request):
         raise HTTPException(status_code=400, detail="email required")
 
     ticker = body.get("ticker", "")
-    success_url = f"https://fintiq.uk/deep-dive.html?subscribed=success&ticker={ticker}" if ticker else "https://fintiq.uk/deep-dive.html?subscribed=success"
+    success_url = f"https://www.fintiq.uk/deep-dive.html?subscribed=success&ticker={ticker}" if ticker else "https://www.fintiq.uk/deep-dive.html?subscribed=success"
 
     r = requests.post(
         "https://api.stripe.com/v1/checkout/sessions",
@@ -9900,7 +9900,7 @@ async def create_checkout_session(request: Request):
             "line_items[0][price]": price_id,
             "line_items[0][quantity]": "1",
             "success_url": success_url,
-            "cancel_url": "https://fintiq.uk/deep-dive.html",
+            "cancel_url": "https://www.fintiq.uk/deep-dive.html",
             "metadata[fintiq_email]": email,
             "allow_promotion_codes": "true",
             # Explicit payment methods: disables Stripe Link (no cross-merchant phone prompt)

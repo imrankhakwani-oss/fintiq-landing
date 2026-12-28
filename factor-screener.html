@@ -715,7 +715,7 @@ function renderTable() {
       <td>${signalHTML(s.signal)}</td>
       <td>${factorBars(s)}</td>
       <td>${decompHTML(s)}</td>
-      <td><a href="https://fintiq.uk/deep-dive.html?ticker=${s.ticker}" target="_blank" style="display:inline-block;padding:6px 12px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);color:#F59E0B;border-radius:6px;font-size:0.75rem;font-weight:700;text-decoration:none;white-space:nowrap;transition:background 0.2s" onmouseover="this.style.background='rgba(245,158,11,0.25)'" onmouseout="this.style.background='rgba(245,158,11,0.12)'">Deep Dive →</a></td>
+      <td><a href="/deep-dive.html?ticker=${encodeURIComponent(s.ticker)}" target="_blank" rel="nofollow" style="display:inline-block;padding:6px 12px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);color:#F59E0B;border-radius:6px;font-size:0.75rem;font-weight:700;text-decoration:none;white-space:nowrap;transition:background 0.2s" onmouseover="this.style.background='rgba(245,158,11,0.25)'" onmouseout="this.style.background='rgba(245,158,11,0.12)'">Deep Dive →</a></td>
     </tr>
   `).join('');
 

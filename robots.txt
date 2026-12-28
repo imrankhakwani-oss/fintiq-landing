@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://fintiq.uk/sitemap.xml
+Sitemap: https://www.fintiq.uk/sitemap.xml

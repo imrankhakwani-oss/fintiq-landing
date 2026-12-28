@@ -5848,7 +5848,7 @@ function renderDecision() {
   // ── Conviction Calibrator ──
   const bayesProb = _computeBayesProb(signals, _decDirection);
   html += `<div id="cc-wrap"><div class="dec-section-title">🧮 Conviction Calibrator</div>
-  <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px">Turns your analysis into a calibrated probability and mathematically optimal position size. Based on Bayesian updating and the Half-Kelly criterion.</div>
+  <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px">Turns your analysis into a calibrated probability and a position-size guide. Based on Bayesian updating and the Half-Kelly formula — an educational sizing tool, not advice.</div>
 
   <div class="ai-expander" id="cc-explainer" style="margin-bottom:16px">
     <div class="ai-expander-header" onclick="_toggleAIExp('cc-explainer')">
@@ -5935,7 +5935,7 @@ function _setDirection(dir) {
   const fd = _session.fundamentals?.data;
   const ov2 = fd?.overview || {};
   let ccHtml = `<div class="dec-section-title">🧮 Conviction Calibrator</div>
-  <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px">Turns your analysis into a calibrated probability and mathematically optimal position size. Based on Bayesian updating and the Half-Kelly criterion.</div>
+  <div style="font-size:0.7rem;color:var(--muted);margin-bottom:10px">Turns your analysis into a calibrated probability and a position-size guide. Based on Bayesian updating and the Half-Kelly formula — an educational sizing tool, not advice.</div>
   <div class="ai-expander" id="cc-explainer">
     <div class="ai-expander-header" onclick="_toggleAIExp('cc-explainer')">
       <div class="ai-expander-title">📚 How to use the Conviction Calibrator</div>
@@ -6103,7 +6103,7 @@ function _renderConvictionCalibrator(signals, prob, cs, ov) {
     <div class="cc-step-num">3</div>
     <div class="cc-step-content">
       <div class="cc-step-title">Half-Kelly Position Size</div>
-      <div class="cc-step-desc">Enter your portfolio value, upside target, and downside risk. The Half-Kelly criterion calculates the mathematically optimal bet size at your calibrated confidence level.</div>
+      <div class="cc-step-desc">Enter your portfolio value, upside target, and downside risk. The Half-Kelly formula gives a position-size guide based on your calibrated confidence level — the result is only as good as your probability estimate.</div>
       <div class="cc-kelly-inputs">
         <div class="cc-input-group">
           <label class="cc-input-label">Portfolio value (${(ov.currency || 'USD')})</label>
@@ -6169,7 +6169,7 @@ function _calcKelly() {
       <span class="cc-kelly-val">${fullKellyPct}% of portfolio</span>
     </div>
     <div class="cc-kelly-result-row">
-      <span class="cc-kelly-label">Half-Kelly (recommended)</span>
+      <span class="cc-kelly-label">Half-Kelly (sizing guide)</span>
       <span class="cc-kelly-val">${kellyPct}% of portfolio</span>
     </div>
     <div class="cc-kelly-result-row" style="border-top:1px solid rgba(245,166,35,0.2)">
@@ -6178,8 +6178,8 @@ function _calcKelly() {
     </div>
     <div style="font-size:0.7rem;color:var(--muted);margin-top:8px">
       At ${_ccProb}% calibrated confidence with ${upside}% upside / ${downside}% downside,
-      Half-Kelly suggests risking <strong style="color:var(--gold)">${kellyPct}%</strong> of your portfolio on this ${_decDirection} position.
-      ${parseFloat(kellyPct) >= 15 ? `<br><span style="color:var(--gold)">⚠️ Half-Kelly above 15% — consider capping at 10–15% for prudent diversification across a portfolio.</span>` : parseFloat(kellyPct) >= 5 ? `<br><span style="color:var(--dim)">ℹ️ Above 5% — typical single-stock max for a diversified portfolio.</span>` : ''}
+      the Half-Kelly formula gives <strong style="color:var(--gold)">${kellyPct}%</strong> of the portfolio for this ${_decDirection} position. This is a mathematical illustration, not a recommendation.
+      ${parseFloat(kellyPct) >= 10 ? `<br><span style="color:var(--gold)">⚠️ Above 10% — far more than the 5–10% many investors treat as a maximum for one stock in a diversified portfolio.</span>` : parseFloat(kellyPct) >= 5 ? `<br><span style="color:var(--dim)">ℹ️ Above 5% — at the upper end of what many investors hold in a single stock.</span>` : ''}
     </div>` : ''}
   `;
 }
@@ -6332,7 +6332,7 @@ function _doGenerateReport(returnHtml = false) {
       <tr><td>Portfolio Value</td><td>${cs}${port.toLocaleString()}</td><td>Upside Target</td><td>${up}%</td></tr>
       <tr><td>Downside Risk</td><td>${dn}%</td><td>Risk/Reward (b)</td><td>${b.toFixed(2)}×</td></tr>
       <tr><td>Win Probability</td><td>${_ccProb}%</td><td>Full Kelly</td><td>${(Math.max(0,(p*b-q)/b)*100).toFixed(1)}%</td></tr>
-      <tr style="font-weight:700"><td colspan="2">Half-Kelly (recommended)</td><td colspan="2" style="color:#d97706">${(hk*100).toFixed(1)}% = ${cs}${pos.toLocaleString('en-US',{maximumFractionDigits:0})}</td></tr>
+      <tr style="font-weight:700"><td colspan="2">Half-Kelly (sizing guide)</td><td colspan="2" style="color:#d97706">${(hk*100).toFixed(1)}% = ${cs}${pos.toLocaleString('en-US',{maximumFractionDigits:0})}</td></tr>
     </table>`;
   })() : ''}
 
