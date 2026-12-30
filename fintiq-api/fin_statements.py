@@ -46,9 +46,11 @@ IS = [
     {"key": "total_opex", "label": "Total operating expenses", "kind": "calc", "calc": "gross_profit - operating_income"},
     {"key": "operating_income", "label": "Operating income before interest and taxes", "tags": [
         "OperatingIncomeLoss", "ProfitLossFromOperatingActivities"]},
-    {"key": "non_operating", "label": "Non-operating income / (expense)", "kind": "calc", "calc": "pretax - operating_income"},
-    {"key": "interest_expense", "label": "of which: interest expense", "memo": True, "tags": [
+    {"key": "interest_expense", "label": "Interest expense", "neg": True, "default0": True, "tags": [
         "InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "FinanceCosts"]},
+    {"key": "other_nonop", "label": "Other non-operating income / (expense)", "kind": "calc",
+     "calc": "non_operating - interest_expense"},
+    {"key": "non_operating", "label": "Non-operating income / (expense)", "kind": "calc", "calc": "pretax - operating_income"},
     {"key": "pretax", "label": "Income before income taxes", "tags": [
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
@@ -64,13 +66,13 @@ IS = [
         "NetIncomeLossAttributableToNoncontrollingInterest", "ProfitLossAttributableToNoncontrollingInterests"]},
     {"key": "net_income", "label": "Net income to shareholders", "tags": [
         "NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "NetIncomeLossAvailableToCommonStockholdersBasic"]},
-    {"key": "da", "label": "Depreciation and amortisation (memo)", "memo": True, "tags": [
+    {"key": "da", "label": "Memo: depreciation and amortisation (included in costs above)", "memo": True, "tags": [
         "DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization",
         "DepreciationAndAmortisationExpense", "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss"]},
-    {"key": "diluted_shares", "label": "Diluted shares (memo)", "memo": True, "unit": "shares", "tags": [
+    {"key": "diluted_shares", "label": "Memo: diluted shares (millions)", "memo": True, "unit": "shares", "tags": [
         "WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic",
         "AdjustedWeightedAverageShares", "WeightedAverageShares"]},
-    {"key": "eps_diluted", "label": "Diluted EPS (memo)", "memo": True, "unit": "per_share", "tags": [
+    {"key": "eps_diluted", "label": "Memo: diluted earnings per share", "memo": True, "unit": "per_share", "tags": [
         "EarningsPerShareDiluted", "DilutedEarningsLossPerShare", "EarningsPerShareBasicAndDiluted"]},
 ]
 
@@ -141,8 +143,12 @@ BS = [
 
 EQ = [  # shareholders' equity (parent) roll-forward
     {"key": "eq_open", "label": "Opening balance", "instant_prior": ["StockholdersEquity", "EquityAttributableToOwnersOfParent"]},
-    {"key": "shares_issued", "label": "Increase in common shares", "default0": True, "tags": [
-        "StockIssuedDuringPeriodValueNewIssues", "IssueOfEquity"]},
+    {"key": "shares_issued", "label": "Increase in common shares", "default0": True, "tags": ["IssueOfEquity"],
+     "sum": ["StockIssuedDuringPeriodValueNewIssues", "StockIssuedDuringPeriodValueEmployeeStockPurchasePlan",
+             "StockIssuedDuringPeriodValueStockOptionsExercised", "StockIssuedDuringPeriodValueEmployeeStockOwnershipPlan"],
+     "fallback_tags": ["ProceedsFromIssuanceOfCommonStock", "ProceedsFromStockPlans",
+                       "ProceedsFromStockOptionsExercised", "ProceedsFromIssuingShares"],
+     "fallback_note": "cash received for shares issued (cash flow), used because the equity movement is not tagged"},
     {"key": "sbc", "label": "Share-based compensation", "default0": True, "tags": [
         "AdjustmentsToAdditionalPaidInCapitalSharebasedCompensationRequisiteServicePeriodRecognitionValue",
         "ShareBasedCompensation", "IncreaseDecreaseThroughSharebasedPaymentTransactions"]},
@@ -170,25 +176,31 @@ CF = [
     {"key": "cash_open", "label": "Opening cash", "instant_prior": [
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndCashEquivalentsAtCarryingValue",
         "CashAndCashEquivalents"]},
-    {"key": "cf_ni", "label": "Net income (incl. minority)", "memo": True, "tags": ["ProfitLoss", "NetIncomeLoss"]},
-    {"key": "cf_da", "label": "Depreciation and amortisation", "memo": True, "same_as": "da"},
-    {"key": "cf_sbc", "label": "Share-based compensation", "memo": True, "tags": [
+    {"key": "cf_ni", "label": "Net income (incl. minority)", "tags": ["ProfitLoss", "NetIncomeLoss"]},
+    {"key": "cf_da", "label": "Depreciation and amortisation", "same_as": "da"},
+    {"key": "cf_sbc", "label": "Share-based compensation", "default0": True, "tags": [
         "ShareBasedCompensation", "AdjustmentsForSharebasedPayments"]},
+    {"key": "cf_other_op", "label": "Working capital and other operating items", "kind": "resid", "total": "cfo",
+     "parts": ["cf_ni", "cf_da", "cf_sbc"]},
     {"key": "cfo", "label": "Operating cash flow", "tags": [
         "NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
         "CashFlowsFromUsedInOperatingActivities"]},
-    {"key": "capex", "label": "of which: capital expenditure", "memo": True, "neg": True, "tags": [
+    {"key": "capex", "label": "Capital expenditure", "neg": True, "default0": True, "tags": [
         "PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
         "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"]},
-    {"key": "acquisitions", "label": "of which: acquisitions", "memo": True, "neg": True, "default0": True, "tags": [
+    {"key": "acquisitions", "label": "Acquisitions", "neg": True, "default0": True, "tags": [
         "PaymentsToAcquireBusinessesNetOfCashAcquired"]},
+    {"key": "cf_other_inv", "label": "Other investing (investments bought and sold, other)", "kind": "resid",
+     "total": "cfi", "parts": ["capex", "acquisitions"]},
     {"key": "cfi", "label": "Investing cash flow", "tags": [
         "NetCashProvidedByUsedInInvestingActivities", "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
         "CashFlowsFromUsedInInvestingActivities"]},
-    {"key": "cf_dividends", "label": "of which: dividends paid", "memo": True, "neg": True, "default0": True, "tags": [
+    {"key": "cf_dividends", "label": "Dividends paid", "neg": True, "default0": True, "tags": [
         "PaymentsOfDividends", "PaymentsOfDividendsCommonStock", "DividendsPaidClassifiedAsFinancingActivities"]},
-    {"key": "cf_buybacks", "label": "of which: shares bought back", "memo": True, "neg": True, "default0": True, "tags": [
+    {"key": "cf_buybacks", "label": "Shares bought back", "neg": True, "default0": True, "tags": [
         "PaymentsForRepurchaseOfCommonStock", "PaymentsToAcquireOrRedeemEntitysShares"]},
+    {"key": "cf_other_fin", "label": "Other financing (debt issued and repaid, other)", "kind": "resid",
+     "total": "cff", "parts": ["cf_dividends", "cf_buybacks"]},
     {"key": "cff", "label": "Financing cash flow", "tags": [
         "NetCashProvidedByUsedInFinancingActivities", "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations",
         "CashFlowsFromUsedInFinancingActivities"]},
@@ -309,7 +321,9 @@ def build(ticker: str, store: bool = True) -> dict:
     prior = {e: (ends_all[i - 1] if i > 0 else None) for i, e in enumerate(ends_all)}
 
     out = {"ticker": T, "name": F.co["name"], "currency": F.currency, "map_version": MAP_VERSION,
-           "periods": [{"end": e, "label": _fy_label(e, F.co["fiscal_year_end"])} for e in periods],
+           # newest year first (columns read left to right from the latest year)
+           "periods": [{"end": e, "label": _fy_label(e, F.co["fiscal_year_end"]), "ended": _end_words(e)}
+                       for e in reversed(periods)],
            "statements": {}, "checks": [], "built_at": fe._now()}
     vals = {e: {} for e in periods}          # line key → value per period (for formulas and checks)
     cells = {}
@@ -398,6 +412,11 @@ def _line_value(F, ln, e, e_prior, kind, v):
 def _fy_label(end, fye=None):
     # fiscal years are named by the calendar year in which they end (NVIDIA's year to Jan 2026 = FY2026)
     return f"FY{date.fromisoformat(end).year}"
+
+
+def _end_words(end):
+    d = date.fromisoformat(end)
+    return f"year ended {d.day} {d.strftime('%b')} {d.year}"
 
 
 # ── checks ─────────────────────────────────────────────────────────────────────────
@@ -518,6 +537,8 @@ def _other_check(F, e, v, key, total, label):
     if o is None or not t:
         return {"id": "C2", "name": name, "period": e, "status": "n/a"}
     rule = OTHER_RULES.get(key)
+    if rule:   # any filed item after the main "Other" tag may sit on the face OR inside the main figure
+        rule = {"filed": rule["filed"], "inside": list(dict.fromkeys(rule["inside"] + rule["filed"][1:]))}
     if not rule:
         share = abs(o) / abs(t)
         return {"id": "C2", "name": name, "period": e, "expected": 0.0, "actual": o,
@@ -595,7 +616,7 @@ def render_html(out: dict) -> str:
          "<span class='r'>r</span> = restated since first reported.</p>",
          "<p>Checks: " + " · ".join(f"<span class='{k.replace('/', '')}'>{k}: {n}</span>" for k, n in out["summary"].items()) + "</p>"]
     for skey, st in out["statements"].items():
-        h.append(f"<h2>{st['name']}</h2><table><tr><th></th>" + "".join(f"<th>{p['label']}<br><small>{p['end']}</small></th>" for p in per) + "</tr>")
+        h.append(f"<h2>{st['name']}</h2><table><tr><th></th>" + "".join(f"<th>{p['label']}<br><small>{p['ended']}</small></th>" for p in per) + "</tr>")
         for row in st["lines"]:
             unit = next((ln.get("unit") for _, _, L, _ in STATEMENTS for ln in L if ln["key"] == row["key"]), None)
             tds = []
