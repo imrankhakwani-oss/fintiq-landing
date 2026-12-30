@@ -30,6 +30,12 @@ FORMS_KEPT = {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-
 PILOT = ["AAPL", "MSFT", "AMZN", "TSLA", "XOM", "KO", "JNJ", "BA", "NFLX", "COST",
          "NVDA", "GOOGL", "TSM", "ETSY", "CAVA"]
 
+# Earlier filers whose history belongs to today's ticker (holding-company reorganisations, re-domiciles).
+# ticker -> [(predecessor CIK, a word its SEC name must contain — a safety check against a wrong CIK)]
+PREDECESSORS = {
+    "XOM": [("0000034088", "EXXON")],     # Exxon Mobil Corp → ExxonMobil Holdings Corp (2026)
+}
+
 _state = {"running": False, "queue": [], "current": None, "done": [], "errors": {},
           "started": None, "finished": None}
 _lock = threading.Lock()
@@ -87,6 +93,11 @@ def _db():
 def init_db():
     con = _db()
     con.executescript(SCHEMA)
+    for tbl, col in (("filings", "cik"), ("facts_raw", "cik"), ("companies", "notes")):
+        try:   # columns added after the first deployment
+            con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} TEXT")
+        except sqlite3.OperationalError:
+            pass
     try:   # full-text index over filing text (used from phase 3)
         con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS filing_sections_fts USING fts5("
                     "content, section_name, ticker UNINDEXED, accession_no UNINDEXED, "
@@ -151,6 +162,8 @@ def ingest(ticker: str) -> dict:
     sub = _sec_get(f"https://data.sec.gov/submissions/CIK{cik}.json")
     con = _db()
     cur = con.cursor()
+    cutoff = (date.today() - timedelta(days=int(365.25 * YEARS_KEPT))).isoformat()
+    now = _now()
 
     # company row
     exch = (sub.get("exchanges") or [None])[0]
@@ -163,9 +176,40 @@ def ingest(ticker: str) -> dict:
                 (T, sub.get("name") or sec_name, "US", cik, exch, sub.get("sic"), sub.get("sicDescription"),
                  sub.get("fiscalYearEnd"), sub.get("entityType"), _now()))
 
-    # filings list: the "recent" block holds the latest ~1,000 filings; companies with many insider
-    # filings (Form 4) need the older pages too to cover the 7-year window
-    cutoff = (date.today() - timedelta(days=int(365.25 * YEARS_KEPT))).isoformat()
+    fa, latest, read, facts_added = _load_cik(T, cik, sub, cur, con, cutoff, now)
+    filings_added = fa
+
+    # predecessor filers (e.g. a new holding company took over the ticker): their history is
+    # stored under the same ticker, each fact and filing keeping the CIK that actually filed it
+    pred_notes = []
+    for pcik, must_contain in PREDECESSORS.get(T, []):
+        try:
+            psub = _sec_get(f"https://data.sec.gov/submissions/CIK{pcik}.json")
+            pname = (psub.get("name") or "")
+            if must_contain.upper() not in pname.upper():
+                pred_notes.append(f"predecessor {pcik} skipped: name '{pname}' does not match")
+                continue
+            pfa, platest, pread, pfacts = _load_cik(T, pcik, psub, cur, con, cutoff, now)
+            filings_added += pfa; read += pread; facts_added += pfacts
+            pred_notes.append(f"predecessor {pcik} ({pname}): {pfacts} facts, {pfa} filings")
+        except Exception as e:
+            pred_notes.append(f"predecessor {pcik} failed: {str(e)[:120]}")
+
+    cur.execute("UPDATE companies SET last_ingested_at=?, latest_filing_date=?, notes=? WHERE ticker=?",
+                (now, latest, "; ".join(pred_notes) or None, T))
+    cur.execute("""INSERT INTO ingest_log(ticker,started_at,finished_at,facts_added,filings_added,status,detail)
+                   VALUES(?,?,?,?,?,?,?)""", (T, started, _now(), facts_added, filings_added, "ok",
+                                              f"{read} facts read in window. " + "; ".join(pred_notes)))
+    con.commit()
+    con.close()
+    return {"ticker": T, "cik": cik, "facts_read": read, "facts_added": facts_added,
+            "filings_added": filings_added, "latest_filing": latest, "predecessors": pred_notes}
+
+
+def _load_cik(T, cik, sub, cur, con, cutoff, now):
+    """Filings list + all tagged facts for ONE filer (CIK), stored under ticker T. Append only."""
+    # the "recent" block holds the latest ~1,000 filings; companies with many insider filings
+    # (Form 4) need the older pages too to cover the 7-year window
     blocks = [(sub.get("filings") or {}).get("recent") or {}]
     for f in (sub.get("filings") or {}).get("files") or []:
         if (f.get("filingTo") or "9999") >= cutoff and f.get("name"):
@@ -184,15 +228,14 @@ def ingest(ticker: str) -> dict:
             pdoc = (rec.get("primaryDocument") or [None] * n)[i]
             url, idx = filing_urls(cik, accn, pdoc)
             cur.execute("""INSERT OR IGNORE INTO filings(accession_no,ticker,form,period_end,filed_date,primary_doc,
-                           url,index_url,is_xbrl) VALUES(?,?,?,?,?,?,?,?,?)""",
+                           url,index_url,is_xbrl,cik) VALUES(?,?,?,?,?,?,?,?,?,?)""",
                         (accn, T, form, (rec.get("reportDate") or [None] * n)[i], filed, pdoc, url, idx,
-                         int(bool((rec.get("isXBRL") or [0] * n)[i]))))
+                         int(bool((rec.get("isXBRL") or [0] * n)[i])), cik))
             filings_added += cur.rowcount
             latest = max(latest or filed, filed)
 
-    # all tagged facts
     facts = _sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", timeout=60)
-    rows, now = [], _now()
+    rows = []
     for tax in TAXONOMIES:
         for tag, body in (facts.get("facts", {}).get(tax) or {}).items():
             for unit, items in (body.get("units") or {}).items():
@@ -202,20 +245,12 @@ def ingest(ticker: str) -> dict:
                         continue
                     rows.append((T, tax, tag, unit, float(it["val"]), it.get("start"), end, "",
                                  it.get("fy"), it.get("fp"), it.get("form"), it.get("accn"),
-                                 it.get("filed"), it.get("frame"), now))
+                                 it.get("filed"), it.get("frame"), now, cik))
     before = con.total_changes
     cur.executemany("""INSERT OR IGNORE INTO facts_raw(ticker,taxonomy,tag,unit,value,period_start,period_end,
-                       dimensions,fy,fp,form,accession_no,filed_date,frame,ingested_at)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
-    facts_added = con.total_changes - before
-    cur.execute("UPDATE companies SET last_ingested_at=?, latest_filing_date=? WHERE ticker=?", (now, latest, T))
-    cur.execute("""INSERT INTO ingest_log(ticker,started_at,finished_at,facts_added,filings_added,status,detail)
-                   VALUES(?,?,?,?,?,?,?)""", (T, started, _now(), facts_added, filings_added, "ok",
-                                              f"{len(rows)} facts read in window"))
-    con.commit()
-    con.close()
-    return {"ticker": T, "cik": cik, "facts_read": len(rows), "facts_added": facts_added,
-            "filings_added": filings_added, "latest_filing": latest}
+                       dimensions,fy,fp,form,accession_no,filed_date,frame,ingested_at,cik)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
+    return filings_added, latest, len(rows), con.total_changes - before
 
 
 def _worker():
@@ -289,7 +324,15 @@ def raw_summary(ticker: str, tag: str = None, limit: int = 40) -> dict:
         "facts": con.execute("SELECT COUNT(*) FROM facts_raw WHERE ticker=?", (T,)).fetchone()[0],
         "tags": con.execute("SELECT COUNT(DISTINCT tag) FROM facts_raw WHERE ticker=?", (T,)).fetchone()[0],
         "by_taxonomy": {r[0]: r[1] for r in con.execute(
-            "SELECT taxonomy, COUNT(*) FROM facts_raw WHERE ticker=? GROUP BY taxonomy", (T,))}}
+            "SELECT taxonomy, COUNT(*) FROM facts_raw WHERE ticker=? GROUP BY taxonomy", (T,))},
+        "by_filer": {r[0]: r[1] for r in con.execute(
+            "SELECT IFNULL(cik,'?'), COUNT(*) FROM facts_raw WHERE ticker=? GROUP BY cik", (T,))}}
+    n_annual = con.execute("SELECT COUNT(DISTINCT period_end) FROM filings WHERE ticker=? AND form IN "
+                           "('10-K','20-F','40-F','10-KT')", (T,)).fetchone()[0]
+    out["counts"]["annual_reports"] = n_annual
+    if n_annual < 5:
+        out["history_warning"] = (f"Only {n_annual} annual report(s) found. The company may be newly listed, "
+                                  "or its history may sit under a predecessor filer (see PREDECESSORS).")
     if tag:
         cik = co["registry_id"]
         rows = con.execute(
