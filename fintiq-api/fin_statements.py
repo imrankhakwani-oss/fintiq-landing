@@ -148,7 +148,14 @@ EQ = [  # shareholders' equity (parent) roll-forward
         "ShareBasedCompensation", "IncreaseDecreaseThroughSharebasedPaymentTransactions"]},
     {"key": "eq_ni", "label": "Net income", "same_as": "net_income"},
     {"key": "dividends", "label": "Dividends", "default0": True, "neg": True, "tags": [
-        "DividendsCommonStock", "DividendsCommonStockCash", "Dividends", "DividendsRecognisedAsDistributionsToOwnersOfParent"]},
+        "DividendsCommonStock", "DividendsCommonStockCash", "Dividends", "DividendsRecognisedAsDistributionsToOwnersOfParent"],
+     # declared dividends are often tagged only by equity component (left out of SEC's summary data);
+     # then the cash paid is used and labelled as such
+     "fallback_tags": ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock", "DividendsPaidClassifiedAsFinancingActivities"],
+     "fallback_note": "dividends paid (cash flow), used because declared dividends are not tagged"},
+    {"key": "tax_withheld", "label": "Shares withheld for employee taxes", "default0": True, "neg": True, "tags": [
+        "AdjustmentsRelatedToTaxWithholdingForShareBasedCompensation",
+        "PaymentsRelatedToTaxWithholdingForShareBasedCompensation"]},
     {"key": "buybacks", "label": "Share repurchases", "default0": True, "neg": True, "tags": [
         "StockRepurchasedDuringPeriodValue", "StockRepurchasedAndRetiredDuringPeriodValue",
         "TreasuryStockValueAcquiredCostMethod", "PaymentsForRepurchaseOfCommonStock"]},
@@ -365,7 +372,7 @@ def _line_value(F, ln, e, e_prior, kind, v):
         need = ["eq_close", "eq_open"]
         if any(v.get(n) is None for n in need):
             return None, None, None
-        moves = sum(v.get(n) or 0 for n in ("shares_issued", "sbc", "eq_ni", "dividends", "buybacks", "oci"))
+        moves = sum(v.get(n) or 0 for n in ("shares_issued", "sbc", "eq_ni", "dividends", "tax_withheld", "buybacks", "oci"))
         return v["eq_close"] - v["eq_open"] - moves, None, "closing − opening − listed movements"
     val, src = F.pick(ln.get("tags"), e, kind, unit)
     if val is None and ln.get("sum"):
@@ -374,6 +381,11 @@ def _line_value(F, ln, e, e_prior, kind, v):
         if parts:
             return (sum(p[0] for _, p in parts), {"sum_of": [p[1] for _, p in parts]},
                     " + ".join(t for t, _ in parts))
+    if val is None and ln.get("fallback_tags"):
+        val, src = F.pick(ln["fallback_tags"], e, kind, unit)
+        if val is not None:
+            src = dict(src, note=ln.get("fallback_note"))
+            return val, src, None
     if val is None and ln.get("fallback_calc"):
         r = _eval(ln["fallback_calc"], v)
         if r is not None:
@@ -423,14 +435,7 @@ def run_checks(F, periods, vals, prior):
                                   ("other_cl", "total_cl", "Other current liabilities"),
                                   ("other_ltl", "total_ncl", "Other long-term liabilities"),
                                   ("other_opex", "total_opex", "Other operating expenses")):
-            o, t = v.get(key), v.get(total)
-            if o is None or not t:
-                out.append({"id": "C2", "name": f"'{label}' share of its subtotal", "period": e, "status": "n/a"})
-                continue
-            share = abs(o) / abs(t)
-            out.append({"id": "C2", "name": f"'{label}' share of its subtotal", "period": e, "expected": 0.10,
-                        "actual": round(share, 4), "status": "pass" if share <= 0.10 else "amber",
-                        "detail": f"{share:.1%} of {total} (flag above 10%)"})
+            out.append(_other_check(F, e, v, key, total, label))
         # C3 — cash roll-forward
         if v.get("cash_open") is not None:
             calc = v["cash_open"] + (v.get("cfo") or 0) + (v.get("cfi") or 0) + (v.get("cff") or 0) + (v.get("fx") or 0)
@@ -439,10 +444,22 @@ def run_checks(F, periods, vals, prior):
         else:
             out.append({"id": "C3", "name": "Cash roll-forward", "period": e, "status": "n/a",
                         "detail": "no opening balance (first year in the window)"})
-        # C4 — cash flow closing cash ties to balance-sheet cash
-        out.append(_chk("C4", "Cash flow closing cash = balance-sheet cash", e, v.get("cash"), v.get("cash_close"),
-                        v.get("cash"), 0.01, "a difference is usually restricted cash, shown only in the cash flow",
-                        amber_only=True))
+        # C4 — cash flow closing cash ties to balance-sheet cash (+ restricted cash where it is tagged)
+        restricted = 0.0
+        for rt in (["RestrictedCashAndCashEquivalentsAtCarryingValue"], ["RestrictedCashCurrent"],
+                   ["RestrictedCashNoncurrent"], ["RestrictedCashAndCashEquivalentsNoncurrent"],
+                   ["RestrictedCashAndCashEquivalentsCurrent"], ["RestrictedCash"]):
+            rv, _ = F.pick(rt, e, "instant")
+            restricted += rv or 0.0
+        if restricted and rt:
+            # several restricted-cash tags can overlap; prefer the all-in tag when it exists
+            allin, _ = F.pick(["RestrictedCashAndCashEquivalentsAtCarryingValue", "RestrictedCash"], e, "instant")
+            restricted = allin if allin else restricted
+        bs_cash = None if v.get("cash") is None else v["cash"] + restricted
+        out.append(_chk("C4", "Cash flow closing cash = balance-sheet cash + restricted cash", e, bs_cash,
+                        v.get("cash_close"), bs_cash, 0.01,
+                        (f"includes tagged restricted cash {restricted / 1e6:,.0f}m. " if restricted else "") +
+                        "Any remaining gap is usually restricted cash that is not tagged separately.", amber_only=True))
         # C5 — net income ties: income statement vs cash flow starting point
         ni_total = None if v.get("net_income") is None else v["net_income"] + (v.get("minority") or 0)
         out.append(_chk("C5", "Net income ties: income statement (incl. minority) = cash flow starting net income", e,
@@ -467,6 +484,70 @@ def run_checks(F, periods, vals, prior):
         out.append({"id": "C12", "name": "Sign and scale sanity", "period": e,
                     "status": "pass" if not bad else "amber", "detail": ", ".join(bad) or "ok"})
     return out
+
+
+# What a company's own filed "Other" lines are called, and which of our separate lines it may already
+# include inside them (note-level items such as lease assets or deferred tax that we show separately).
+OTHER_RULES = {
+    "other_ca": {"filed": ["OtherAssetsCurrent", "NontradeReceivablesCurrent", "PrepaidExpenseAndOtherAssetsCurrent",
+                           "PrepaidExpenseCurrent", "OtherReceivablesCurrent", "OtherCurrentAssets",
+                           "OtherCurrentNonfinancialAssets", "IncomeTaxesReceivable", "DeferredCostsCurrent"],
+                 "inside": []},
+    "other_nca": {"filed": ["OtherAssetsNoncurrent", "OtherNoncurrentAssets", "OtherNoncurrentNonfinancialAssets"],
+                  "inside": ["rou", "dta", "intangibles", "investments"]},
+    "other_cl": {"filed": ["OtherLiabilitiesCurrent", "AccruedLiabilitiesCurrent", "ContractWithCustomerLiabilityCurrent",
+                           "EmployeeRelatedLiabilitiesCurrent", "TaxesPayableCurrent", "AccruedIncomeTaxesCurrent",
+                           "DeferredRevenueCurrent", "OtherCurrentLiabilities", "OperatingLeaseLiabilityCurrent"],
+                 "inside": ["OperatingLeaseLiabilityCurrent"]},
+    "other_ltl": {"filed": ["OtherLiabilitiesNoncurrent", "OtherNoncurrentLiabilities",
+                            "PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent",
+                            "LiabilityForUncertainTaxPositionsNoncurrent", "AccruedIncomeTaxesNoncurrent",
+                            "ContractWithCustomerLiabilityNoncurrent"],
+                  "inside": ["lease_liab", "dtl", "AccruedIncomeTaxesNoncurrent"]},
+}
+
+
+def _other_check(F, e, v, key, total, label):
+    """C2: is the 'Other' line explained by the company's own filed 'Other' items?
+
+    unexplained = our residual − the filed other items. When the company keeps some of our separate
+    lines (for example lease assets) inside its own 'Other' figure, they are counted twice; the check
+    tries each combination of those and accepts the one that explains the gap (deterministic)."""
+    o, t = v.get(key), v.get(total)
+    name = f"'{label}' is explained by the filed figures"
+    if o is None or not t:
+        return {"id": "C2", "name": name, "period": e, "status": "n/a"}
+    rule = OTHER_RULES.get(key)
+    if not rule:
+        share = abs(o) / abs(t)
+        return {"id": "C2", "name": name, "period": e, "expected": 0.0, "actual": o,
+                "status": "pass" if share <= 0.02 else "amber", "detail": f"{share:.1%} of {total} unexplained"}
+    filed = {}
+    for tag in rule["filed"]:
+        fv, _ = F.pick([tag], e, "instant")
+        if fv is not None:
+            filed[tag] = fv
+    base = o - sum(filed.values())
+    inside = []
+    for k in rule["inside"]:
+        amt = filed.get(k) if k in filed else v.get(k)
+        if amt:
+            inside.append((k, amt))
+    best = (abs(base), [], base)
+    from itertools import combinations
+    for n in range(1, len(inside) + 1):
+        for combo in combinations(inside, n):
+            rem = base + sum(a for _, a in combo)
+            if abs(rem) < best[0]:
+                best = (abs(rem), [k for k, _ in combo], rem)
+    rem = best[2]
+    share = abs(rem) / abs(t)
+    status = "pass" if share <= 0.02 else ("amber" if share <= 0.10 else "red")
+    detail = f"filed items: {', '.join(filed) or 'none'}; unexplained {rem / 1e6:,.0f}m = {share:.1%} of {total}"
+    if best[1]:
+        detail += f"; already inside the filed 'Other' figure: {', '.join(best[1])} (shown separately here)"
+    return {"id": "C2", "name": name, "period": e, "expected": 0.0, "actual": rem, "difference": rem,
+            "status": status, "detail": detail}
 
 
 def _store(T, out):
