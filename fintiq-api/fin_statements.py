@@ -154,7 +154,8 @@ EQ = [  # shareholders' equity (parent) roll-forward
     {"key": "eq_open", "label": "Opening balance", "instant_prior": ["StockholdersEquity", "EquityAttributableToOwnersOfParent"]},
     {"key": "shares_issued", "label": "Increase in common shares", "default0": True, "tags": ["IssueOfEquity"],
      "sum": ["StockIssuedDuringPeriodValueNewIssues", "StockIssuedDuringPeriodValueEmployeeStockPurchasePlan",
-             "StockIssuedDuringPeriodValueStockOptionsExercised", "StockIssuedDuringPeriodValueEmployeeStockOwnershipPlan"],
+             "StockIssuedDuringPeriodValueStockOptionsExercised", "StockIssuedDuringPeriodValueEmployeeStockOwnershipPlan",
+             "StockIssuedDuringPeriodValueAcquisitions", "StockIssuedDuringPeriodValueConversionOfConvertibleSecurities"],
      "fallback_tags": ["ProceedsFromIssuanceOfCommonStock", "ProceedsFromStockPlans",
                        "ProceedsFromStockOptionsExercised", "ProceedsFromIssuingShares"],
      "fallback_note": "cash received for shares issued (cash flow), used because the equity movement is not tagged"},
@@ -498,11 +499,14 @@ def run_checks(F, periods, vals, prior):
                         None if v.get("ni_continuing") is None else v["ni_continuing"] + (v.get("discontinued") or 0) - (v.get("minority") or 0),
                         v.get("net_income"), 0.01, amber_only=True))
         # C6 — equity roll-forward: size of unexplained movements
-        if v.get("eq_other") is not None and v.get("eq_close"):
-            share = abs(v["eq_other"]) / abs(v["eq_close"])
-            out.append({"id": "C6", "name": "Equity roll-forward: unexplained movements vs closing equity", "period": e,
+        if v.get("eq_other") is not None and v.get("eq_close") is not None:
+            # measured against the larger of opening/closing equity and 2% of total assets, so companies
+            # with equity near zero or negative (Boeing) do not produce meaningless percentages
+            base = max(abs(v["eq_close"]), abs(v.get("eq_open") or 0), 0.02 * abs(ta or 0), 1.0)
+            share = abs(v["eq_other"]) / base
+            out.append({"id": "C6", "name": "Equity roll-forward: unexplained movements", "period": e,
                         "expected": 0.0, "actual": v["eq_other"], "status": "pass" if share <= 0.01 else "amber",
-                        "detail": f"{share:.1%} of closing equity (flag above 1%)"})
+                        "detail": f"{v['eq_other'] / 1e6:,.0f}m = {share:.1%} of equity (flag above 1%)"})
         else:
             out.append({"id": "C6", "name": "Equity roll-forward", "period": e, "status": "n/a"})
         # C12 — sign and scale sanity
