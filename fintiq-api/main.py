@@ -2803,6 +2803,20 @@ def financials_statements(ticker: str, format: str = "json"):
         return _HR(_fs.render_html(out))
     return out
 
+import xbrl_face as _xf
+
+@app.get("/financials/face/{ticker}")
+def financials_face(ticker: str, token: str = "", force: int = 0):
+    """Read each annual filing's own face statements (instance + presentation + labels) in the
+    background, so company-specific items can be itemised. ticker or 'pilot'."""
+    if not REFRESH_TOKEN or token != REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return _xf.start(_fe.PILOT if ticker.lower() == "pilot" else [ticker], force=bool(force))
+
+@app.get("/financials/face-status")
+def financials_face_status():
+    return _xf.status()
+
 @app.get("/financials/raw/{ticker}")
 def financials_raw(ticker: str, tag: str = "", limit: int = 40):
     """Data check: what is stored for a company (counts, latest annual filings, or one tag's facts with sources)."""

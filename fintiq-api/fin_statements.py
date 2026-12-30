@@ -364,6 +364,28 @@ def build(ticker: str, store: bool = True) -> dict:
                     vals[e][ln["key"]] = v
                     row["values"][e] = {"value": v, "source": src, "formula": formula}
     out["checks"] = run_checks(F, periods, vals, prior)
+    # C2: reconcile every residual "Other" line to the filing's own face lines (company-specific items)
+    line_src, lines_by_key = {}, {}
+    for skey, sname, lines, kind in STATEMENTS:
+        for row, ln in zip(out["statements"][skey]["lines"], lines):
+            lines_by_key[ln["key"]] = ln
+            for e, cell in row["values"].items():
+                s = cell.get("source") or {}
+                tags = [s["tag"]] if s.get("tag") else [x.get("tag") for x in s.get("sum_of", []) if x.get("tag")]
+                line_src[(ln["key"], e)] = tags
+    try:
+        import xbrl_face
+        face = xbrl_face.face_for(T)
+    except Exception as ex:
+        print(f"[FIN] face {T}: {ex}", flush=True)
+        face = {}
+    out["face_available"] = bool(face)
+    out["checks"] += itemise(out, face, vals, line_src, lines_by_key)
+    try:
+        out["checks"] += cross_check_yahoo(T, out, vals)
+    except Exception as ex:
+        out["checks"].append({"id": "C11", "name": "Independent cross-check with Yahoo Finance", "period": "",
+                              "status": "n/a", "detail": f"Yahoo unavailable: {str(ex)[:120]}"})
     out["summary"] = {s: sum(1 for c in out["checks"] if c["status"] == s) for s in ("pass", "amber", "red", "n/a")}
     if store:
         _store(T, out)
@@ -460,12 +482,6 @@ def run_checks(F, periods, vals, prior):
         out.append(_chk("C2a", "Gross profit: revenue − cost of revenue = filed gross profit", e,
                         gp_rep, v.get("gross_profit"), gp_rep, 0.005,
                         "" if gp_rep is not None else "company does not tag gross profit"))
-        for key, total, label in (("other_ca", "total_ca", "Other current assets"),
-                                  ("other_nca", "total_nca", "Other non-current assets"),
-                                  ("other_cl", "total_cl", "Other current liabilities"),
-                                  ("other_ltl", "total_ncl", "Other long-term liabilities"),
-                                  ("other_opex", "total_opex", "Other operating expenses")):
-            out.append(_other_check(F, e, v, key, total, label))
         # C3 — cash roll-forward
         if v.get("cash_open") is not None:
             calc = v["cash_open"] + (v.get("cfo") or 0) + (v.get("cfi") or 0) + (v.get("cff") or 0) + (v.get("fx") or 0)
@@ -596,6 +612,260 @@ def _other_check(F, e, v, key, total, label):
             "status": status, "detail": detail}
 
 
+# ── C11: independent cross-check with Yahoo Finance (never changes an SEC figure) ─────
+YAHOO_LINES = [   # (our line key, Yahoo statement, Yahoo row names in priority order, sign to match ours)
+    ("revenue", "is", ["Total Revenue", "Operating Revenue"], 1),
+    ("cost_of_revenue", "is", ["Cost Of Revenue", "Reconciled Cost Of Revenue"], 1),
+    ("gross_profit", "is", ["Gross Profit"], 1),
+    ("rnd", "is", ["Research And Development"], 1),
+    ("sga", "is", ["Selling General And Administration"], 1),
+    ("operating_income", "is", ["Operating Income", "Total Operating Income As Reported"], 1),
+    ("pretax", "is", ["Pretax Income"], 1),
+    ("tax", "is", ["Tax Provision"], 1),
+    ("net_income", "is", ["Net Income Common Stockholders", "Net Income"], 1),
+    ("diluted_shares", "is", ["Diluted Average Shares"], 1),
+    ("eps_diluted", "is", ["Diluted EPS"], 1),
+    ("cash", "bs", ["Cash And Cash Equivalents"], 1),
+    ("receivables", "bs", ["Accounts Receivable", "Receivables"], 1),
+    ("inventory", "bs", ["Inventory"], 1),
+    ("total_ca", "bs", ["Current Assets"], 1),
+    ("goodwill", "bs", ["Goodwill"], 1),
+    ("total_assets", "bs", ["Total Assets"], 1),
+    ("payables", "bs", ["Accounts Payable", "Payables"], 1),
+    ("total_cl", "bs", ["Current Liabilities"], 1),
+    ("lt_debt", "bs", ["Long Term Debt"], 1),
+    ("total_liabilities", "bs", ["Total Liabilities Net Minority Interest"], 1),
+    ("equity_parent", "bs", ["Stockholders Equity", "Common Stock Equity"], 1),
+    ("cfo", "cf", ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"], 1),
+    ("capex", "cf", ["Capital Expenditure"], 1),
+    ("cfi", "cf", ["Investing Cash Flow", "Cash Flow From Continuing Investing Activities"], 1),
+    ("cf_dividends", "cf", ["Cash Dividends Paid", "Common Stock Dividend Paid"], 1),
+    ("cf_buybacks", "cf", ["Repurchase Of Capital Stock", "Common Stock Payments"], 1),
+    ("cff", "cf", ["Financing Cash Flow", "Cash Flow From Continuing Financing Activities"], 1),
+    ("cf_sbc", "cf", ["Stock Based Compensation"], 1),
+    ("cash_close", "cf", ["End Cash Position"], 1),
+]
+_yahoo_cache = {}
+
+
+def _yahoo(T):
+    import time as _t
+    hit = _yahoo_cache.get(T)
+    if hit and _t.time() - hit[0] < 86400:
+        return hit[1]
+    import yfinance as yf
+    tk = yf.Ticker(T.replace(".", "-") if not T.endswith(".L") else T)
+    data = {"is": tk.income_stmt, "bs": tk.balance_sheet, "cf": tk.cashflow}
+    try:
+        cur = (tk.get_info() or {}).get("financialCurrency")
+    except Exception:
+        cur = None
+    res = {"data": data, "currency": cur}
+    _yahoo_cache[T] = (_t.time(), res)
+    return res
+
+
+def cross_check_yahoo(T, out, vals):
+    from datetime import date as _d
+    y = _yahoo(T)
+    if y["currency"] and y["currency"] != out["currency"]:
+        return [{"id": "C11", "name": "Independent cross-check with Yahoo Finance", "period": "", "status": "n/a",
+                 "detail": f"Yahoo reports in {y['currency']}, filings in {out['currency']}; not comparable"}]
+    checks = []
+    for p in out["periods"]:
+        e = p["end"]
+        ed = _d.fromisoformat(e)
+        for key, st, names, sign in YAHOO_LINES:
+            df = y["data"].get(st)
+            ours = vals[e].get(key)
+            name = f"Yahoo cross-check: {key.replace('_', ' ')}"
+            if df is None or df.empty or ours is None:
+                continue
+            col = next((c for c in df.columns if abs((c.date() - ed).days) <= 7), None)
+            row = next((n for n in names if n in df.index), None)
+            if col is None or row is None:
+                continue
+            yv = df.at[row, col]
+            try:
+                yv = float(yv) * sign
+            except (TypeError, ValueError):
+                continue
+            if yv != yv:   # NaN
+                continue
+            if key in ("capex", "cf_dividends", "cf_buybacks") and yv > 0:
+                yv = -yv
+            base = max(abs(ours), abs(yv), 1.0)
+            diff = ours - yv
+            ok = abs(diff) <= 0.02 * base
+            checks.append({"id": "C11", "name": name, "period": e, "expected": yv, "actual": ours, "difference": diff,
+                           "status": "pass" if ok else "amber",
+                           "detail": "matches Yahoo within 2%" if ok else
+                           f"SEC figure kept; Yahoo differs by {diff / base:.1%} (Yahoo may define the line differently)"})
+    if not checks:
+        checks.append({"id": "C11", "name": "Independent cross-check with Yahoo Finance", "period": "", "status": "n/a",
+                       "detail": "no overlapping Yahoo years"})
+    return checks
+
+
+# ── itemising "Other" lines from the filing's own face statements (xbrl_face.py) ─────
+COVERAGE_OK = 0.97      # standard lines must cover ≥ 97% of a subtotal; otherwise company items are listed
+
+FACE_SECTIONS = {   # residual line → (face statement, section, our standard lines that sit in that section)
+    "other_ca": ("BS", "CA", ["cash", "sti", "receivables", "inventory"], "total_ca"),
+    "other_nca": ("BS", "NCA", ["ppe", "rou", "goodwill", "intangibles", "investments", "dta"], "total_nca"),
+    "other_cl": ("BS", "CL", ["payables", "current_debt"], "total_cl"),
+    "other_ltl": ("BS", "NCL", ["dtl", "lt_debt", "lease_liab"], "total_ncl"),
+    "other_opex": ("IS", "OPEX", ["rnd", "sga"], "total_opex"),
+    "cf_other_op": ("CF", "CFO", ["cf_ni", "cf_da", "cf_sbc"], "cfo"),
+    "cf_other_inv": ("CF", "CFI", ["capex", "acquisitions"], "cfi"),
+    "cf_other_fin": ("CF", "CFF", ["cf_dividends", "cf_buybacks"], "cff"),
+}
+_TOT = {
+    "ca": {"AssetsCurrent", "CurrentAssets"}, "assets": {"Assets"},
+    "cl": {"LiabilitiesCurrent", "CurrentLiabilities"}, "liab": {"Liabilities"},
+    "eq": {"StockholdersEquity", "EquityAttributableToOwnersOfParent", "CommitmentsAndContingencies",
+           "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Equity",
+           "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+           "RedeemableNoncontrollingInterestEquityCarryingAmount", "LiabilitiesAndStockholdersEquity"},
+    "opinc": {"OperatingIncomeLoss", "ProfitLossFromOperatingActivities"},
+    "top": {"Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenue", "SalesRevenueNet",
+            "GrossProfit", "CostOfRevenue", "CostOfGoodsAndServicesSold"},
+    "cfo": {"NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+            "CashFlowsFromUsedInOperatingActivities"},
+    "cfi": {"NetCashProvidedByUsedInInvestingActivities", "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations",
+            "CashFlowsFromUsedInInvestingActivities"},
+    "cff": {"NetCashProvidedByUsedInFinancingActivities", "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations",
+            "CashFlowsFromUsedInFinancingActivities"},
+    "subtot": {"CostsAndExpenses", "OperatingExpenses", "OperatingCostsAndExpenses", "AssetsNoncurrent",
+               "LiabilitiesNoncurrent", "NoncurrentAssets", "NoncurrentLiabilities"},
+}
+
+
+def _local(concept):
+    return concept.split("_", 1)[1] if "_" in concept else concept
+
+
+def _sections(items, stmt):
+    """Split one period's face items into sections by the position of the filed totals."""
+    pos = {}
+    for i, it in enumerate(items):
+        loc = _local(it["concept"])
+        for k, names in _TOT.items():
+            if loc in names and k not in pos:
+                pos[k] = i
+    sec = {}
+    n = len(items)
+    if stmt == "BS" and "ca" in pos and "assets" in pos:
+        cl = pos.get("cl")
+        end_ncl = pos.get("liab") or next((i for i in range(cl + 1 if cl is not None else n, n)
+                                          if _local(items[i]["concept"]) in _TOT["eq"]), n)
+        sec["CA"] = (0, pos["ca"])
+        sec["NCA"] = (pos["ca"] + 1, pos["assets"])
+        if cl is not None:
+            sec["CL"] = (pos["assets"] + 1, cl)
+            sec["NCL"] = (cl + 1, end_ncl)
+    elif stmt == "IS" and "opinc" in pos:
+        start = max([i for i, it in enumerate(items[:pos["opinc"]]) if _local(it["concept"]) in _TOT["top"]] or [0])
+        sec["OPEX"] = (start + 1, pos["opinc"])
+    elif stmt == "CF" and "cfo" in pos:
+        sec["CFO"] = (0, pos["cfo"])
+        if "cfi" in pos:
+            sec["CFI"] = (pos["cfo"] + 1, pos["cfi"])
+            if "cff" in pos:
+                sec["CFF"] = (pos["cfi"] + 1, pos["cff"])
+    out = {}
+    for name, (a, b) in sec.items():
+        chosen = []
+        for i in range(a, b):
+            it = items[i]
+            if it["value"] is None or _local(it["concept"]) in _TOT["subtot"] or \
+                    any(_local(it["concept"]) in names for names in _TOT.values()):
+                continue
+            # a line whose following deeper lines carry values is a subtotal of them: count the children only
+            j, parent = i + 1, False
+            while j < b and items[j]["depth"] > it["depth"]:
+                if items[j]["value"] is not None:
+                    parent = True
+                    break
+                j += 1
+            if not parent:
+                chosen.append(it)
+        out[name] = chosen
+    return out
+
+
+def itemise(out, face, vals, line_src, lines_by_key):
+    """Attach company items to each residual line and reconcile it to the face (check C2)."""
+    checks = []
+    periods = [p["end"] for p in out["periods"]]
+    for key, (stmt, secname, parts, total) in FACE_SECTIONS.items():
+        row = next((r for st in out["statements"].values() for r in st["lines"] if r["key"] == key), None)
+        if row is None:
+            continue
+        items_by_label = {}
+        for e in periods:
+            v = vals[e]
+            o, t = v.get(key), v.get(total)
+            label = lines_by_key[key]["label"]
+            name = f"Coverage: '{label}' reconciled to the filing's own lines"
+            fitems = (face.get(stmt) or {}).get(e)
+            if o is None or not t:
+                checks.append({"id": "C2", "name": name, "period": e, "status": "n/a"})
+                continue
+            if not fitems:
+                checks.append(_other_check_fallback(key, e, v, total, label, name))
+                continue
+            secs = _sections(fitems, stmt)
+            if secname not in secs:
+                checks.append({"id": "C2", "name": name, "period": e, "status": "n/a",
+                               "detail": "section not found on the filing's face statement"})
+                continue
+            used = set()
+            for p in parts + [total]:
+                for t_ in line_src.get((p, e), []):
+                    used.add(t_)
+            face_other, not_on_face, listed = 0.0, 0.0, []
+            sec_locals = {_local(it["concept"]) for it in secs[secname]}
+            for it in secs[secname]:
+                loc = _local(it["concept"])
+                if loc in used:
+                    continue
+                val = it["value"] * (it["sign"] if stmt == "CF" else 1)
+                face_other += val
+                listed.append((it["label"], it["concept"], val))
+            for p in parts:
+                tags = line_src.get((p, e), [])
+                pv = v.get(p) or 0.0
+                if pv and tags and not (set(tags) & sec_locals):
+                    not_on_face += pv          # we show this separately; the company keeps it inside its own lines
+                    listed.append((f"less: {lines_by_key[p]['label']} (shown separately)", "", -pv))
+            expected = face_other - not_on_face
+            diff = o - expected
+            cover = 1 - abs(o) / abs(t)
+            tie = abs(diff) <= max(0.005 * abs(t), 1.0)
+            for lab, con, val in listed:
+                items_by_label.setdefault(lab, {"label": lab, "concept": con, "values": {}})["values"][e] = val
+            checks.append({"id": "C2", "name": name, "period": e, "expected": expected, "actual": o, "difference": diff,
+                           "status": "pass" if tie else "amber",
+                           "detail": (f"standard lines cover {cover:.1%} of {total}; 'Other' "
+                                      + ("ties exactly to the filing's own lines" if tie else
+                                         f"differs from the filing's own lines by {diff / 1e6:,.0f}m")
+                                      + (" — company items listed below the line" if cover < COVERAGE_OK else ""))})
+            row.setdefault("coverage", {})[e] = round(cover, 4)
+        if items_by_label:
+            row["items"] = list(items_by_label.values())
+            row["show_items"] = any(c < COVERAGE_OK for c in (row.get("coverage") or {}).values())
+    return checks
+
+
+def _other_check_fallback(key, e, v, total, label, name):
+    o, t = v.get(key), v.get(total)
+    cover = 1 - abs(o) / abs(t)
+    return {"id": "C2", "name": name, "period": e, "expected": 0.0, "actual": o,
+            "status": "pass" if cover >= COVERAGE_OK else "amber",
+            "detail": f"standard lines cover {cover:.1%} of {total} (filing face not read yet)"}
+
+
 def _store(T, out):
     con = fe._db()
     con.execute("DELETE FROM statements WHERE ticker=? AND period_type='FY'", (T,))
@@ -657,6 +927,11 @@ def render_html(out: dict) -> str:
                 else:
                     tds.append(f"<td class='calc' title='{c['formula'] or ''}'>{txt}</td>")
             h.append(f"<tr class='{'memo' if row['memo'] else ''}'><td>{row['label']}</td>{''.join(tds)}</tr>")
+            if row.get("items") and row.get("show_items"):
+                for it in row["items"]:
+                    cells = "".join(f"<td class='memo' style='color:#888'>{_fmt(it['values'].get(p['end']))}</td>" for p in per)
+                    h.append(f"<tr class='memo'><td style='padding-left:26px;color:#888' title='{it['concept']}'>"
+                             f"{it['label']}</td>{cells}</tr>")
         h.append("</table>")
     h.append("<h2>Checks</h2><table><tr><th>ID</th><th>Check</th><th>Period</th><th>Expected</th><th>Actual</th><th>Difference</th><th>Status</th><th>Note</th></tr>")
     for c in out["checks"]:
