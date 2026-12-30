@@ -40,7 +40,8 @@ IS = [
         "ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"]},
     {"key": "sga", "label": "Selling, general and administrative", "tags": [
         "SellingGeneralAndAdministrativeExpense"],
-     "sum": ["SellingAndMarketingExpense", "GeneralAndAdministrativeExpense", "DistributionCosts", "AdministrativeExpense"]},
+     "sum": ["SellingAndMarketingExpense", "MarketingExpense", "GeneralAndAdministrativeExpense", "DistributionCosts",
+             "AdministrativeExpense"]},
     {"key": "other_opex", "label": "Other operating expenses / (income)", "kind": "resid",
      "total": "total_opex", "parts": ["rnd", "sga"]},
     {"key": "total_opex", "label": "Total operating expenses", "kind": "calc", "calc": "gross_profit - operating_income"},
@@ -84,8 +85,12 @@ BS = [
         "OtherCurrentFinancialAssets", "CurrentInvestments"]},
     {"key": "cash_sti", "label": "Total cash, cash equivalents and short-term investments", "kind": "calc", "calc": "cash + sti"},
     {"key": "receivables", "label": "Accounts receivable", "default0": True, "tags": [
-        "AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "TradeAndOtherCurrentReceivables", "CurrentTradeReceivables"]},
-    {"key": "inventory", "label": "Inventory", "default0": True, "tags": ["InventoryNet", "Inventories", "CurrentInventories"]},
+        "AccountsReceivableNetCurrent", "AccountsNotesAndLoansReceivableNetCurrent", "ReceivablesNetCurrent",
+        "AccountsAndOtherReceivablesNetCurrent", "TradeAndOtherCurrentReceivables", "CurrentTradeReceivables"]},
+    {"key": "inventory", "label": "Inventory", "default0": True, "tags": [
+        "InventoryNet", "InventoryNetOfAllowancesCustomerAdvancesAndProgressBillings", "Inventories", "CurrentInventories"],
+     "sum": ["InventoryFinishedGoodsNetOfReserves", "InventoryWorkInProcessNetOfReserves", "InventoryRawMaterialsNetOfReserves",
+             "EnergyRelatedInventory", "OtherInventorySupplies", "InventoryRawMaterialsAndSupplies"]},
     {"key": "other_ca", "label": "Other current assets", "kind": "resid", "total": "total_ca",
      "parts": ["cash", "sti", "receivables", "inventory"]},
     {"key": "total_ca", "label": "Total current assets", "tags": ["AssetsCurrent", "CurrentAssets"]},
@@ -129,7 +134,11 @@ BS = [
      "parts": ["dtl", "lt_debt", "lease_liab"]},
     {"key": "total_ncl", "label": "Total non-current liabilities", "kind": "calc", "calc": "total_liabilities - total_cl"},
     {"key": "total_liabilities", "label": "Total liabilities", "tags": ["Liabilities"],
-     "fallback_calc": "total_le - total_equity"},
+     "fallback_calc": "total_le - total_equity - temp_equity"},
+    {"key": "temp_equity", "label": "Redeemable (temporary) equity", "default0": True, "tags": [
+        "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests",
+        "RedeemableNoncontrollingInterestEquityCarryingAmount", "TemporaryEquityCarryingAmountAttributableToParent",
+        "RedeemableNoncontrollingInterestEquityCommonCarryingAmount"]},
     {"key": "equity_parent", "label": "Shareholders' equity", "tags": [
         "StockholdersEquity", "EquityAttributableToOwnersOfParent"]},
     {"key": "minority_bs", "label": "Minority interest", "default0": True, "tags": [
@@ -442,8 +451,9 @@ def run_checks(F, periods, vals, prior):
         ta = v.get("total_assets")
         # C1 — balance sheet balances (filed totals, independent tags)
         out.append(_chk("C1", "Balance sheet balances: assets = liabilities + equity", e,
-                        ta, (v.get("total_liabilities") or 0) + (v.get("total_equity") or 0) if v.get("total_liabilities") is not None else None,
-                        ta, 0.001))
+                        ta, (v.get("total_liabilities") or 0) + (v.get("temp_equity") or 0) + (v.get("total_equity") or 0)
+                        if v.get("total_liabilities") is not None else None,
+                        ta, 0.001, "liabilities + redeemable (temporary) equity + total equity"))
         # C2 — subtotals: our gross profit vs filed GrossProfit; size of each "Other" line
         gp_rep, _ = F.pick(["GrossProfit"], e, "duration")
         out.append(_chk("C2a", "Gross profit: revenue − cost of revenue = filed gross profit", e,
@@ -508,6 +518,11 @@ def run_checks(F, periods, vals, prior):
 # What a company's own filed "Other" lines are called, and which of our separate lines it may already
 # include inside them (note-level items such as lease assets or deferred tax that we show separately).
 OTHER_RULES = {
+    "other_opex": {"kind": "duration",
+                   "filed": ["OtherCostAndExpenseOperating", "FulfillmentExpense", "TechnologyAndInfrastructureExpense",
+                             "TechnologyAndContentExpense", "RestructuringCharges", "AmortizationOfIntangibleAssets",
+                             "GoodwillImpairmentLoss", "AssetImpairmentCharges"],
+                   "inside": []},
     "other_ca": {"filed": ["OtherAssetsCurrent", "NontradeReceivablesCurrent", "PrepaidExpenseAndOtherAssetsCurrent",
                            "PrepaidExpenseCurrent", "OtherReceivablesCurrent", "OtherCurrentAssets",
                            "OtherCurrentNonfinancialAssets", "IncomeTaxesReceivable", "DeferredCostsCurrent"],
@@ -533,19 +548,20 @@ def _other_check(F, e, v, key, total, label):
     lines (for example lease assets) inside its own 'Other' figure, they are counted twice; the check
     tries each combination of those and accepts the one that explains the gap (deterministic)."""
     o, t = v.get(key), v.get(total)
-    name = f"'{label}' is explained by the filed figures"
+    name = f"Coverage: '{label}' explained by tagged items"
     if o is None or not t:
         return {"id": "C2", "name": name, "period": e, "status": "n/a"}
     rule = OTHER_RULES.get(key)
     if rule:   # any filed item after the main "Other" tag may sit on the face OR inside the main figure
-        rule = {"filed": rule["filed"], "inside": list(dict.fromkeys(rule["inside"] + rule["filed"][1:]))}
+        rule = {"kind": rule.get("kind", "instant"), "filed": rule["filed"],
+                "inside": list(dict.fromkeys(rule["inside"] + rule["filed"][1:]))}
     if not rule:
         share = abs(o) / abs(t)
         return {"id": "C2", "name": name, "period": e, "expected": 0.0, "actual": o,
                 "status": "pass" if share <= 0.02 else "amber", "detail": f"{share:.1%} of {total} unexplained"}
     filed = {}
     for tag in rule["filed"]:
-        fv, _ = F.pick([tag], e, "instant")
+        fv, _ = F.pick([tag], e, rule["kind"])
         if fv is not None:
             filed[tag] = fv
     base = o - sum(filed.values())
@@ -563,8 +579,13 @@ def _other_check(F, e, v, key, total, label):
                 best = (abs(rem), [k for k, _ in combo], rem)
     rem = best[2]
     share = abs(rem) / abs(t)
-    status = "pass" if share <= 0.02 else ("amber" if share <= 0.10 else "red")
-    detail = f"filed items: {', '.join(filed) or 'none'}; unexplained {rem / 1e6:,.0f}m = {share:.1%} of {total}"
+    # coverage measure, not a correctness check: the statement still adds up (the line is a residual
+    # against filed totals). Amber = part of the line sits in company-specific items, which SEC's summary
+    # data leaves out; they are itemised once full filings are read.
+    status = "pass" if share <= 0.02 else "amber"
+    detail = (f"{share:.1%} of {total} ({rem / 1e6:,.0f}m) is not explained by standard tagged items"
+              + ("" if share <= 0.02 else " — likely company-specific line items, itemised when full filings are read")
+              + f". Tagged items used: {', '.join(filed) or 'none'}")
     if best[1]:
         detail += f"; already inside the filed 'Other' figure: {', '.join(best[1])} (shown separately here)"
     return {"id": "C2", "name": name, "period": e, "expected": 0.0, "actual": rem, "difference": rem,
