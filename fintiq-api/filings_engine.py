@@ -90,7 +90,13 @@ def _db():
     return con
 
 
+_init_done = [False]
+
+
 def init_db():
+    if _init_done[0]:
+        return
+    _init_done[0] = True
     con = _db()
     con.executescript(SCHEMA)
     for tbl, col in (("filings", "cik"), ("facts_raw", "cik"), ("companies", "notes")):
@@ -98,6 +104,11 @@ def init_db():
             con.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} TEXT")
         except sqlite3.OperationalError:
             pass
+    # facts/filings saved before the CIK column existed belong to the company's own CIK
+    con.execute("UPDATE facts_raw SET cik=(SELECT registry_id FROM companies c WHERE c.ticker=facts_raw.ticker) "
+                "WHERE cik IS NULL")
+    con.execute("UPDATE filings SET cik=(SELECT registry_id FROM companies c WHERE c.ticker=filings.ticker) "
+                "WHERE cik IS NULL")
     try:   # full-text index over filing text (used from phase 3)
         con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS filing_sections_fts USING fts5("
                     "content, section_name, ticker UNINDEXED, accession_no UNINDEXED, "

@@ -2791,6 +2791,18 @@ def financials_ingest(ticker: str, token: str = ""):
 def financials_status():
     return _fe.status()
 
+import fin_statements as _fs
+
+@app.get("/financials/statements/{ticker}")
+def financials_statements(ticker: str, format: str = "json"):
+    """Standard annual statements built by code from SEC facts, with sources and audit checks.
+    format=html gives the internal check page."""
+    out = _fs.build(ticker)
+    if format == "html":
+        from fastapi.responses import HTMLResponse as _HR
+        return _HR(_fs.render_html(out))
+    return out
+
 @app.get("/financials/raw/{ticker}")
 def financials_raw(ticker: str, tag: str = "", limit: int = 40):
     """Data check: what is stored for a company (counts, latest annual filings, or one tag's facts with sources)."""
