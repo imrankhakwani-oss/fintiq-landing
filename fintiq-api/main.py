@@ -2775,6 +2775,27 @@ def playbook_refresh(token: str = "", force: int = 0):
 def playbook_status():
     return _playbook.status()
 
+# ── Financial Information engine (filings_engine.py) — Phase 1: facts as filed, from SEC ──
+import filings_engine as _fe
+
+@app.get("/financials/ingest/{ticker}")
+def financials_ingest(ticker: str, token: str = ""):
+    """Download a company's SEC filings list + every tagged fact into /data/filings.db (background).
+    ticker = a US ticker, or 'pilot' for the 15 pilot companies."""
+    if not REFRESH_TOKEN or token != REFRESH_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    tickers = _fe.PILOT if ticker.lower() == "pilot" else [ticker]
+    return _fe.start_ingest(tickers)
+
+@app.get("/financials/status")
+def financials_status():
+    return _fe.status()
+
+@app.get("/financials/raw/{ticker}")
+def financials_raw(ticker: str, tag: str = "", limit: int = 40):
+    """Data check: what is stored for a company (counts, latest annual filings, or one tag's facts with sources)."""
+    return _fe.raw_summary(ticker, tag or None, max(1, min(limit, 200)))
+
 @app.get("/playbook/diag")
 def playbook_diag(ticker: str = ""):
     """Data check: the annual quality rows parsed live from SEC for one US ticker."""
