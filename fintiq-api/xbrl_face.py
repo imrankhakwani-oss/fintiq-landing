@@ -66,7 +66,9 @@ def _files(cik, accn):
                      and n not in ("FilingSummary.xml",) and not n.startswith("R")), None)
     pre = next((n for n in names if n.endswith("_pre.xml")), None)
     lab = next((n for n in names if n.endswith("_lab.xml")), None)
-    return base, inst, pre, lab
+    # some filers embed the linkbases inside the taxonomy schema (.xsd) instead of separate files
+    xsd = next((n for n in names if n.endswith(".xsd")), None)
+    return base, inst, pre or xsd, lab or xsd
 
 
 def _concept_id(uri, local, prefixes):
@@ -312,10 +314,24 @@ def face_for(ticker):
         "SELECT fi.*, f.filed_date FROM face_items fi JOIN filings f ON f.accession_no=fi.accession_no "
         "WHERE f.ticker=? ORDER BY f.filed_date DESC", (ticker.upper(),)).fetchall()
     con.close()
-    best = {}   # (statement, period_end) -> accession chosen
+    # For each (statement, period) use the LATEST filing that presents that period in full. A newer
+    # filing can carry a few values for an older date (e.g. equity at the start of its equity
+    # statement) without presenting that year's statement, so completeness is judged by how many
+    # face lines have a value compared with the most complete filing for that period.
+    counts, latest_filed = {}, {}
     for r in rows:
-        if r["period_end"] and (r["statement"], r["period_end"]) not in best:
-            best[(r["statement"], r["period_end"])] = r["accession_no"]
+        if r["period_end"] and r["value"] is not None:
+            k = (r["statement"], r["period_end"], r["accession_no"])
+            counts[k] = counts.get(k, 0) + 1
+            latest_filed[r["accession_no"]] = r["filed_date"]
+    best = {}
+    by_period = {}
+    for (st, pe, acc), n in counts.items():
+        by_period.setdefault((st, pe), []).append((acc, n))
+    for key, lst in by_period.items():
+        top = max(n for _, n in lst)
+        full = [(latest_filed[a], a) for a, n in lst if n >= 0.8 * top]
+        best[key] = max(full)[1]
     out = {}
     order = {}
     for r in rows:

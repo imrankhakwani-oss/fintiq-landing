@@ -822,8 +822,7 @@ def itemise(out, face, vals, line_src, lines_by_key):
                 continue
             used = set()
             for p in parts + [total]:
-                for t_ in line_src.get((p, e), []):
-                    used.add(t_)
+                used |= _cand_tags(p, lines_by_key)
             face_other, not_on_face, listed = 0.0, 0.0, []
             sec_locals = {_local(it["concept"]) for it in secs[secname]}
             for it in secs[secname]:
@@ -834,9 +833,9 @@ def itemise(out, face, vals, line_src, lines_by_key):
                 face_other += val
                 listed.append((it["label"], it["concept"], val))
             for p in parts:
-                tags = line_src.get((p, e), [])
+                tags = _cand_tags(p, lines_by_key)
                 pv = v.get(p) or 0.0
-                if pv and tags and not (set(tags) & sec_locals):
+                if pv and tags and not (tags & sec_locals):
                     not_on_face += pv          # we show this separately; the company keeps it inside its own lines
                     listed.append((f"less: {lines_by_key[p]['label']} (shown separately)", "", -pv))
             expected = face_other - not_on_face
@@ -856,6 +855,21 @@ def itemise(out, face, vals, line_src, lines_by_key):
             row["items"] = list(items_by_label.values())
             row["show_items"] = any(c < COVERAGE_OK for c in (row.get("coverage") or {}).values())
     return checks
+
+
+def _cand_tags(key, lines_by_key, _seen=None):
+    """Every tag that can feed a standard line (all equivalent names), following 'same_as' links."""
+    ln = lines_by_key.get(key) or {}
+    if "same_as" in ln:
+        _seen = _seen or set()
+        if key in _seen:
+            return set()
+        _seen.add(key)
+        return _cand_tags(ln["same_as"], lines_by_key, _seen)
+    out = set()
+    for f in ("tags", "sum", "fallback_tags", "instant", "instant_prior"):
+        out |= set(ln.get(f) or [])
+    return out
 
 
 def _other_check_fallback(key, e, v, total, label, name):
