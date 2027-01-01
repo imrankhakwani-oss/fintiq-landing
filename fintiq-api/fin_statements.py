@@ -387,7 +387,15 @@ def build(ticker: str, store: bool = True) -> dict:
     out["checks"] = run_checks(F, periods, vals, prior)
     # McKinsey valuation view + free cash flow (reorganised from the audited standard lines)
     import valuation_view
-    out["checks"] += valuation_view.add(out, vals, calc_periods, periods, F.currency)
+    try:
+        import xbrl_face
+        face = xbrl_face.face_for(T)
+    except Exception as ex:
+        print(f"[FIN] face {T}: {ex}", flush=True)
+        face = {}
+    intang_row = next((r for r in out["statements"]["balance"]["lines"] if r["key"] == "intangibles"), None)
+    intang_tags = {e: ((c.get("source") or {}).get("tag")) for e, c in (intang_row or {}).get("values", {}).items()}
+    out["checks"] += valuation_view.add(out, vals, calc_periods, periods, F.currency, face, intang_tags)
     for st in out["statements"].values():      # drop the hidden helper year from what is shown
         for row in st["lines"]:
             for e in hidden:
@@ -401,12 +409,6 @@ def build(ticker: str, store: bool = True) -> dict:
                 s = cell.get("source") or {}
                 tags = [s["tag"]] if s.get("tag") else [x.get("tag") for x in s.get("sum_of", []) if x.get("tag")]
                 line_src[(ln["key"], e)] = tags
-    try:
-        import xbrl_face
-        face = xbrl_face.face_for(T)
-    except Exception as ex:
-        print(f"[FIN] face {T}: {ex}", flush=True)
-        face = {}
     out["face_available"] = bool(face)
     out["checks"] += itemise(out, face, vals, line_src, lines_by_key)
     try:

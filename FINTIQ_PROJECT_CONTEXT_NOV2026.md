@@ -593,7 +593,7 @@ The workflow stays inside Deep Dive: enter a ticker, get everything, then Invest
   - 6 years built, 5 shown.
 - **Stability:** `main.py` caches statements per ticker (rebuilt when data changes or after 6 hours) and allows at most 2 builds at once. 15 parallel builds had crashed the server.
 - **`xbrl_face.py` now also stores every fact from each filing we read** (with units). This fills SEC summary-feed gaps (TSMC FY2025) and adds company-specific items.
-- **Open for Imran:** treat Netflix content assets (tagged FiniteLivedIntangibleAssetsNet) as operating assets (McKinsey view)?
+- **Decided (McKinsey):** intangibles a business creates or licenses to operate (film/TV content, capitalised software, libraries, broadcast rights) are operating invested capital, and only acquired intangibles sit outside it. This is a generic rule in `valuation_view.operating_intangibles()`: it uses the filing's own balance-sheet label/tag, and the reclassified line is named on the page (e.g. Netflix "Content assets, net").
 - **Next:**
   - Quarters (10-Q, Q4 = FY − 9M).
   - Financial Information section in deep-dive.html (expandable heads, click-to-source, Copilot + comments).

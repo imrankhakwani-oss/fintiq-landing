@@ -26,8 +26,12 @@ VAL_ROWS = [
     ("op_wc", "Working capital", "receivables + inventory + other current assets + operating cash (2% of revenue) − accounts payable − other current liabilities"),
     ("fixed", "Property, plant, equipment and leases", "property, plant and equipment + right-of-use assets"),
     ("other_op", "Other operating assets, net", "other non-current assets − other long-term liabilities"),
-    ("ic_ex_gw", "Invested capital excluding goodwill and intangibles", "working capital + PP&E and leases + other operating assets, net", True),
-    ("intang", "Intangible assets", "other intangible assets"),
+    ("op_intang", "Content, software and other operating intangibles",
+     "intangibles that the business creates or licenses to operate (e.g. film and TV content, capitalised software), "
+     "identified from the filing's own balance-sheet line"),
+    ("ic_ex_gw", "Invested capital excluding goodwill and acquired intangibles",
+     "working capital + PP&E and leases + other operating assets, net + operating intangibles", True),
+    ("intang", "Acquired intangible assets", "intangible assets − operating intangibles"),
     ("gw", "Goodwill", "goodwill"),
     ("ic", "Invested capital", "invested capital excluding goodwill + intangible assets + goodwill", True),
     ("debt", "Debt and debt equivalents", "current debt + long-term debt + lease liabilities"),
@@ -48,7 +52,8 @@ NOPAT_ROWS = [
     ("other_after_tax", "Other (expense)/income, after tax", "other non-operating × (1 − marginal rate) + discontinued operations"),
     ("ni_bridge", "Net income (incl. minority interest)", "NOPAT + interest after tax + other after tax", True),
     ("roic", "Return on invested capital (ROIC)", "NOPAT ÷ average invested capital"),
-    ("roic_ex_gw", "ROIC excluding goodwill and intangibles", "NOPAT ÷ average invested capital excluding goodwill and intangibles"),
+    ("roic_ex_gw", "ROIC excluding goodwill and acquired intangibles",
+     "NOPAT ÷ average invested capital excluding goodwill and acquired intangibles"),
 ]
 FCF_ROWS = [
     ("f_nopat", "NOPAT", "from the NOPAT table"),
@@ -67,7 +72,38 @@ def _g(v, k):
     return v.get(k) or 0.0
 
 
-def add(out, vals, calc_periods, shown, currency):
+# Intangibles that a business creates or licenses to OPERATE (McKinsey: part of operating invested capital),
+# as opposed to intangibles acquired with businesses (customer lists, brands, acquired technology).
+OPERATING_INTANGIBLE_WORDS = ("content", "film", "programming", "program rights", "software", "licensed",
+                              "produced", "game", "music", "library", "broadcast", "capitalized development",
+                              "capitalised development", "development costs")
+OPERATING_INTANGIBLE_TAGS = {"FilmCostsNet", "CapitalizedComputerSoftwareNet", "CapitalizedContentCosts",
+                             "FilmCosts", "ProgrammingRightsNoncurrent", "CapitalisedDevelopmentExpenditure",
+                             "IntangibleAssetsUnderDevelopment", "ComputerSoftware"}
+
+
+def operating_intangibles(face, e, intang_value, intang_tag):
+    """Part of the 'intangibles' line that the filing's own balance sheet shows as an operating intangible.
+    Deterministic: a face line counts when its label has an operating word or its tag is a known operating
+    tag, AND it is the same item as our intangibles line (same tag, or same value within 0.5%)."""
+    if not intang_value or not face:
+        return 0.0, None
+    items = (face.get("BS") or {}).get(e) or []
+    for it in items:
+        if it.get("value") is None:
+            continue
+        local = it["concept"].split("_", 1)[-1]
+        label = (it.get("label") or "").lower()
+        operating = local in OPERATING_INTANGIBLE_TAGS or any(w in label for w in OPERATING_INTANGIBLE_WORDS)
+        if not operating or "goodwill" in label:
+            continue
+        same = (intang_tag and local == intang_tag) or abs(it["value"] - intang_value) <= 0.005 * abs(intang_value)
+        if same:
+            return min(abs(it["value"]), abs(intang_value)) * (1 if intang_value > 0 else -1), it.get("label")
+    return 0.0, None
+
+
+def add(out, vals, calc_periods, shown, currency, face=None, intang_tags=None):
     t = MARGINAL_TAX.get(currency, 0.25)
     V = {}
     for e in calc_periods:
@@ -82,8 +118,12 @@ def add(out, vals, calc_periods, shown, currency):
                       - _g(v, "payables") - _g(v, "other_cl"))
         x["fixed"] = _g(v, "ppe") + _g(v, "rou")
         x["other_op"] = _g(v, "other_nca") - _g(v, "other_ltl")
-        x["ic_ex_gw"] = x["op_wc"] + x["fixed"] + x["other_op"]
-        x["intang"], x["gw"] = _g(v, "intangibles"), _g(v, "goodwill")
+        op_int, op_label = operating_intangibles(face, e, _g(v, "intangibles"), (intang_tags or {}).get(e))
+        x["op_intang"] = op_int
+        if op_label:
+            out.setdefault("operating_intangibles", {})[e] = op_label
+        x["ic_ex_gw"] = x["op_wc"] + x["fixed"] + x["other_op"] + op_int
+        x["intang"], x["gw"] = _g(v, "intangibles") - op_int, _g(v, "goodwill")
         x["ic"] = x["ic_ex_gw"] + x["intang"] + x["gw"]
         x["debt"] = _g(v, "current_debt") + _g(v, "lt_debt") + _g(v, "lease_liab")
         x["excess_cash"] = -(cash_all - op_cash)
