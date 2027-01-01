@@ -337,6 +337,10 @@ def build(ticker: str, store: bool = True) -> dict:
     if not ends_all:
         return {"ticker": T, "error": "No full-year figures found in annual reports."}
     periods = ends_all[-YEARS_SHOWN:]
+    # one extra (hidden) year is built so that year-on-year items (increase in invested capital,
+    # change in debt) exist for the oldest year shown
+    calc_periods = ends_all[-(YEARS_SHOWN + 1):]
+    hidden = [e for e in calc_periods if e not in periods]
     prior = {e: (ends_all[i - 1] if i > 0 else None) for i, e in enumerate(ends_all)}
 
     out = {"ticker": T, "name": F.co["name"], "currency": F.currency, "map_version": MAP_VERSION,
@@ -344,14 +348,13 @@ def build(ticker: str, store: bool = True) -> dict:
            "periods": [{"end": e, "label": _fy_label(e, F.co["fiscal_year_end"]), "ended": _end_words(e)}
                        for e in reversed(periods)],
            "statements": {}, "checks": [], "built_at": fe._now()}
-    vals = {e: {} for e in periods}          # line key → value per period (for formulas and checks)
-    cells = {}
+    vals = {e: {} for e in calc_periods}     # line key → value per period (for formulas and checks)
     for skey, sname, lines, kind in STATEMENTS:
         st = {"name": sname, "lines": []}
         for ln in lines:
             row = {"key": ln["key"], "label": ln["label"], "memo": bool(ln.get("memo")),
                    "subtotal": ln["key"] in SUBTOTALS, "values": {}}
-            for e in periods:
+            for e in calc_periods:
                 v, src, formula = _line_value(F, ln, e, prior.get(e), kind, vals[e])
                 if v is not None and ln.get("neg") and v > 0:
                     v = -v                    # outflows / reductions shown negative
@@ -367,13 +370,20 @@ def build(ticker: str, store: bool = True) -> dict:
                 derived = ln.get("kind") in ("resid", "eq_resid", "calc") or "same_as" in ln
                 if not (derived or ln.get("fallback_calc")):
                     continue
-                for e in periods:
+                for e in calc_periods:
                     if not derived and row["values"][e]["source"] is not None:
                         continue              # a tagged value always wins over a fallback formula
                     v, src, formula = _line_value(F, ln, e, prior.get(e), kind, vals[e])
                     vals[e][ln["key"]] = v
                     row["values"][e] = {"value": v, "source": src, "formula": formula}
     out["checks"] = run_checks(F, periods, vals, prior)
+    # McKinsey valuation view + free cash flow (reorganised from the audited standard lines)
+    import valuation_view
+    out["checks"] += valuation_view.add(out, vals, calc_periods, periods, F.currency)
+    for st in out["statements"].values():      # drop the hidden helper year from what is shown
+        for row in st["lines"]:
+            for e in hidden:
+                row["values"].pop(e, None)
     # C2: reconcile every residual "Other" line to the filing's own face lines (company-specific items)
     line_src, lines_by_key = {}, {}
     for skey, sname, lines, kind in STATEMENTS:
@@ -947,6 +957,8 @@ def _store(T, out):
 def _fmt(v, unit=None):
     if v is None:
         return "—"
+    if unit == "ratio":
+        return f"{v:.1%}"
     if unit == "per_share":
         return f"{v:,.2f}"
     m = v / 1e6
@@ -970,7 +982,8 @@ def render_html(out: dict) -> str:
     for skey, st in out["statements"].items():
         h.append(f"<h2>{st['name']}</h2><table><tr><th></th>" + "".join(f"<th>{p['label']}<br><small>{p['ended']}</small></th>" for p in per) + "</tr>")
         for row in st["lines"]:
-            unit = next((ln.get("unit") for _, _, L, _ in STATEMENTS for ln in L if ln["key"] == row["key"]), None)
+            unit = row.get("unit") or next((ln.get("unit") for _, _, L, _ in STATEMENTS for ln in L
+                                            if ln["key"] == row["key"]), None)
             tds = []
             for p in per:
                 c = row["values"][p["end"]]
