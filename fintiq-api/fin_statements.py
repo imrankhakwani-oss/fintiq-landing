@@ -767,8 +767,10 @@ def _sections(items, stmt):
     n = len(items)
     if stmt == "BS" and "ca" in pos and "assets" in pos:
         cl = pos.get("cl")
+        # where non-current liabilities end: the total-liabilities line, or (when a company has none,
+        # e.g. Amazon) the first equity / commitments line
         end_ncl = pos.get("liab") or next((i for i in range(cl + 1 if cl is not None else n, n)
-                                          if _local(items[i]["concept"]) in _TOT["eq"]), n)
+                                          if _is_equity(_local(items[i]["concept"]))), n)
         sec["CA"] = (0, pos["ca"])
         sec["NCA"] = (pos["ca"] + 1, pos["assets"])
         if cl is not None:
@@ -778,30 +780,56 @@ def _sections(items, stmt):
         start = max([i for i, it in enumerate(items[:pos["opinc"]]) if _local(it["concept"]) in _TOT["top"]] or [0])
         sec["OPEX"] = (start + 1, pos["opinc"])
     elif stmt == "CF" and "cfo" in pos:
-        sec["CFO"] = (0, pos["cfo"])
-        if "cfi" in pos:
-            sec["CFI"] = (pos["cfo"] + 1, pos["cfi"])
-            if "cff" in pos:
-                sec["CFF"] = (pos["cfi"] + 1, pos["cff"])
+        # sections follow the company's own order (Microsoft shows financing before investing)
+        order = sorted((pos[k], k) for k in ("cfo", "cfi", "cff") if k in pos)
+        prev = -1
+        for p, k in order:
+            sec[{"cfo": "CFO", "cfi": "CFI", "cff": "CFF"}[k]] = (prev + 1, p)
+            prev = p
     out = {}
     for name, (a, b) in sec.items():
-        chosen = []
+        cand = []
         for i in range(a, b):
             it = items[i]
             if it["value"] is None or _local(it["concept"]) in _TOT["subtot"] or \
                     any(_local(it["concept"]) in names for names in _TOT.values()):
                 continue
-            # a line whose following deeper lines carry values is a subtotal of them: count the children only
-            j, parent = i + 1, False
+            # a line that equals the sum of the deeper lines beneath it is a subtotal of them
+            kids, j = [], i + 1
             while j < b and items[j]["depth"] > it["depth"]:
-                if items[j]["value"] is not None:
-                    parent = True
-                    break
+                if items[j]["value"] is not None and items[j]["depth"] == it["depth"] + 1:
+                    kids.append(items[j]["value"])
                 j += 1
-            if not parent:
+            if len(kids) >= 2 and _close(sum(kids), it["value"]):
+                continue
+            cand.append(it)
+        # a line that equals the sum of the 2+ lines just before it is a subtotal too
+        chosen = []
+        for it in cand:
+            run, is_sub = 0.0, False
+            for k, prev_it in enumerate(reversed(chosen)):
+                run += prev_it["value"]
+                if k >= 1 and _close(run, it["value"]):
+                    is_sub = True
+                    break
+            if not is_sub:
                 chosen.append(it)
         out[name] = chosen
     return out
+
+
+def _close(a, b):
+    return abs(a - b) <= max(0.001 * max(abs(a), abs(b)), 1.0)
+
+
+_EQUITY_PREFIXES = ("PreferredStock", "CommonStock", "TreasuryStock", "AdditionalPaidInCapital", "RetainedEarnings",
+                    "AccumulatedOtherComprehensive", "StockholdersEquity", "CommitmentsAndContingencies",
+                    "TemporaryEquity", "RedeemableNoncontrollingInterest", "IssuedCapital", "SharePremium",
+                    "EquityAttributable", "MinorityInterest", "NoncontrollingInterest")
+
+
+def _is_equity(local):
+    return local.startswith(_EQUITY_PREFIXES) or local in _TOT["eq"]
 
 
 def itemise(out, face, vals, line_src, lines_by_key):
@@ -839,7 +867,12 @@ def itemise(out, face, vals, line_src, lines_by_key):
                 loc = _local(it["concept"])
                 if loc in used:
                     continue
-                val = it["value"] * (it["sign"] if stmt == "CF" else 1)
+                if stmt == "CF":
+                    val = it["value"] * it["sign"]
+                elif stmt == "IS" and "Income" in loc:
+                    val = -it["value"]         # an income-type line inside operating costs reduces costs
+                else:
+                    val = it["value"]
                 face_other += val
                 listed.append((it["label"], it["concept"], val))
             for p in parts:
