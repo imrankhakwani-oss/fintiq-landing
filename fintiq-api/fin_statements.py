@@ -45,8 +45,13 @@ IS = [
     {"key": "other_opex", "label": "Other operating expenses / (income)", "kind": "resid",
      "total": "total_opex", "parts": ["rnd", "sga"]},
     {"key": "total_opex", "label": "Total operating expenses", "kind": "calc", "calc": "gross_profit - operating_income"},
+    {"key": "costs_and_expenses", "label": "Memo: total costs and expenses (as filed)", "memo": True, "tags": [
+        "CostsAndExpenses", "OperatingCostsAndExpenses", "BenefitsLossesAndExpenses"]},
+    # some companies (Exxon, J&J) file no operating-income line: then revenue − total costs and expenses,
+    # or pre-tax profit + interest expense (formula shown on the page)
     {"key": "operating_income", "label": "Operating income before interest and taxes", "tags": [
-        "OperatingIncomeLoss", "ProfitLossFromOperatingActivities"]},
+        "OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+     "fallback_calc": ["revenue - costs_and_expenses", "pretax - interest_expense"]},
     {"key": "interest_expense", "label": "Interest expense", "neg": True, "default0": True, "tags": [
         "InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "FinanceCosts"]},
     {"key": "other_nonop", "label": "Other non-operating income / (expense)", "kind": "calc",
@@ -453,9 +458,11 @@ def _line_value(F, ln, e, e_prior, kind, v):
             src = dict(src, note=ln.get("fallback_note"))
             return val, src, None
     if val is None and ln.get("fallback_calc"):
-        r = _eval(ln["fallback_calc"], v)
-        if r is not None:
-            return r, None, ln["fallback_calc"]
+        exprs = ln["fallback_calc"] if isinstance(ln["fallback_calc"], list) else [ln["fallback_calc"]]
+        for expr in exprs:                     # first formula whose inputs all exist
+            r = _eval(expr, v)
+            if r is not None:
+                return r, None, expr
     if val is None and ln.get("default0"):
         return 0.0, None, "not reported (0)"
     return val, src, None

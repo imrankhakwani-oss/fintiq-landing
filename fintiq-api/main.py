@@ -2792,12 +2792,39 @@ def financials_status():
     return _fe.status()
 
 import fin_statements as _fs
+import threading as _fs_threading
+_fs_sem = _fs_threading.BoundedSemaphore(2)      # at most 2 statement builds at once (memory/CPU)
+_fs_cache: dict = {}
+_FS_TTL = 6 * 3600
+
+
+def _fs_cached_build(ticker: str):
+    """Statements are rebuilt only when the company's stored data changed or after 6 hours."""
+    import time as _t
+    T = ticker.upper().strip()
+    try:
+        con = _fe._db()
+        stamp = con.execute("SELECT IFNULL(last_ingested_at,'') FROM companies WHERE ticker=?", (T,)).fetchone()
+        face = con.execute("SELECT IFNULL(MAX(done_at),'') FROM face_done WHERE ticker=?", (T,)).fetchone() \
+            if con.execute("SELECT name FROM sqlite_master WHERE name='face_done'").fetchone() else None
+        con.close()
+        key = (stamp[0] if stamp else "", face[0] if face else "")
+    except Exception:
+        key = ("", "")
+    hit = _fs_cache.get(T)
+    if hit and hit[1] == key and _t.time() - hit[0] < _FS_TTL:
+        return hit[2]
+    with _fs_sem:
+        out = _fs.build(T)
+    if not out.get("error"):
+        _fs_cache[T] = (_t.time(), key, out)
+    return out
 
 @app.get("/financials/statements/{ticker}")
 def financials_statements(ticker: str, format: str = "json"):
     """Standard annual statements built by code from SEC facts, with sources and audit checks.
     format=html gives the internal check page."""
-    out = _fs.build(ticker)
+    out = _fs_cached_build(ticker)
     if format == "html":
         from fastapi.responses import HTMLResponse as _HR
         return _HR(_fs.render_html(out))

@@ -114,8 +114,9 @@ def add(out, vals, calc_periods, shown, currency):
         if not x or not p or x.get("nopat") is None:
             continue
         avg_ic, avg_ic_ex = (x["ic"] + p["ic"]) / 2, (x["ic_ex_gw"] + p["ic_ex_gw"]) / 2
-        x["roic"] = x["nopat"] / avg_ic if avg_ic else None
-        x["roic_ex_gw"] = x["nopat"] / avg_ic_ex if avg_ic_ex else None
+        # not meaningful when average invested capital is zero or negative (shown as "n/m")
+        x["roic"] = x["nopat"] / avg_ic if avg_ic > 0 else None
+        x["roic_ex_gw"] = x["nopat"] / avg_ic_ex if avg_ic_ex > 0 else None
         x["f_nopat"] = x["nopat"]
         x["d_ic"] = -(x["ic"] - p["ic"])
         x["fcf"] = x["nopat"] + x["d_ic"]
