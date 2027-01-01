@@ -78,10 +78,11 @@ def _concept_id(uri, local, prefixes):
     return f"{p}_{local}"
 
 
-def parse_instance(raw):
-    """→ {concept_id: [(start, end, value)]} for contexts WITHOUT dimensions (face values)."""
+def parse_instance(raw, with_units=False):
+    """→ {concept_id: [(start, end, value)]} for contexts WITHOUT dimensions (face values).
+    with_units=True → values are (start, end, value, unit) with unit as 'USD', 'shares', 'USD/shares'."""
     import io
-    prefixes, contexts, facts = {}, {}, {}
+    prefixes, contexts, facts, units = {}, {}, {}, {}
     for ev, el in ET.iterparse(io.BytesIO(raw), events=("start-ns", "end")):
         if ev == "start-ns":
             pfx, uri = el
@@ -89,6 +90,12 @@ def parse_instance(raw):
                 prefixes[uri] = pfx
             continue
         tag = el.tag
+        if tag.endswith("}unit"):
+            # simple unit (iso4217:USD, xbrli:shares) or a divide (numerator USD / denominator shares)
+            ms = [m.text.split(":")[-1] for m in el.iter() if m.tag.endswith("}measure") and m.text]
+            units[el.get("id")] = "/".join(ms) if len(ms) > 1 else (ms[0] if ms else "")
+            el.clear()
+            continue
         if tag.endswith("}context"):
             cid = el.get("id")
             seg = any(c.tag.endswith("}segment") or c.tag.endswith("}scenario") for c in el.iter())
@@ -106,15 +113,40 @@ def parse_instance(raw):
             if el.get("sign") == "-":
                 val = -val
             uri, local = tag[1:].split("}", 1)
-            facts.setdefault((uri, local), []).append((el.get("contextRef"), val))
+            facts.setdefault((uri, local), []).append((el.get("contextRef"), val, el.get("unitRef")))
     out = {}
     for (uri, local), items in facts.items():
         cid = _concept_id(uri, local, prefixes)
-        for ctx, val in items:
+        for ctx, val, uref in items:
             c = contexts.get(ctx)
             if c and not c[2]:
-                out.setdefault(cid, []).append((c[0], c[1], val))
+                out.setdefault(cid, []).append((c[0], c[1], val, units.get(uref, "")) if with_units
+                                               else (c[0], c[1], val))
     return out
+
+
+def store_facts(ticker, accn, cik, values_u):
+    """Add every non-dimensional fact of a filing we read ourselves to facts_raw (append only). This fills
+    gaps in SEC's summary feed (e.g. a recent 20-F not yet in it) and adds company-specific items."""
+    con = fe._db()
+    f = con.execute("SELECT form, filed_date FROM filings WHERE accession_no=?", (accn,)).fetchone()
+    form, filed = (f["form"], f["filed_date"]) if f else (None, None)
+    rows, now = [], fe._now()
+    for cid, items in values_u.items():
+        prefix, local = cid.split("_", 1) if "_" in cid else ("ext", cid)
+        tax = prefix if prefix in ("us-gaap", "ifrs-full", "dei") else prefix
+        for st, en, val, unit in items:
+            if not en:
+                continue
+            rows.append((ticker, tax, local, unit, val, st, en, "", None, None, form, accn, filed, None, now, cik))
+    before = con.total_changes
+    con.executemany("""INSERT OR IGNORE INTO facts_raw(ticker,taxonomy,tag,unit,value,period_start,period_end,
+                       dimensions,fy,fp,form,accession_no,filed_date,frame,ingested_at,cik)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
+    added = con.total_changes - before
+    con.commit()
+    con.close()
+    return added
 
 
 def parse_labels(raw):
@@ -191,7 +223,12 @@ def extract(ticker, accn, cik, period_end):
     base, inst, pre, lab = _files(cik, accn)
     if not (inst and pre):
         raise ValueError(f"instance or presentation file not found (instance={inst}, pre={pre})")
-    values = parse_instance(_get_text(f"{base}/{inst}"))
+    raw_inst = _get_text(f"{base}/{inst}")
+    values = parse_instance(raw_inst)
+    try:
+        facts_added = store_facts(ticker, accn, cik, parse_instance(raw_inst, with_units=True))
+    except Exception as e:
+        facts_added = f"error: {str(e)[:80]}"
     pres = parse_presentation(_get_text(f"{base}/{pre}"))
     labels = parse_labels(_get_text(f"{base}/{lab}")) if lab else {}
     rows = []
@@ -216,7 +253,8 @@ def extract(ticker, accn, cik, period_end):
                 (accn, ticker, "ok", f"{len(rows)} rows; statements: {', '.join(pres)}", fe._now()))
     con.commit()
     con.close()
-    return {"accession_no": accn, "period_end": period_end, "rows": len(rows), "statements": list(pres)}
+    return {"accession_no": accn, "period_end": period_end, "rows": len(rows), "statements": list(pres),
+            "facts_added": facts_added}
 
 
 def pretty(concept):

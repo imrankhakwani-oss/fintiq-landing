@@ -26,7 +26,7 @@ VAL_ROWS = [
     ("op_wc", "Working capital", "receivables + inventory + other current assets + operating cash (2% of revenue) − accounts payable − other current liabilities"),
     ("fixed", "Property, plant, equipment and leases", "property, plant and equipment + right-of-use assets"),
     ("other_op", "Other operating assets, net", "other non-current assets − other long-term liabilities"),
-    ("ic_ex_gw", "Invested capital excluding goodwill", "working capital + PP&E and leases + other operating assets, net", True),
+    ("ic_ex_gw", "Invested capital excluding goodwill and intangibles", "working capital + PP&E and leases + other operating assets, net", True),
     ("intang", "Intangible assets", "other intangible assets"),
     ("gw", "Goodwill", "goodwill"),
     ("ic", "Invested capital", "invested capital excluding goodwill + intangible assets + goodwill", True),
@@ -48,7 +48,7 @@ NOPAT_ROWS = [
     ("other_after_tax", "Other (expense)/income, after tax", "other non-operating × (1 − marginal rate) + discontinued operations"),
     ("ni_bridge", "Net income (incl. minority interest)", "NOPAT + interest after tax + other after tax", True),
     ("roic", "Return on invested capital (ROIC)", "NOPAT ÷ average invested capital"),
-    ("roic_ex_gw", "ROIC excluding goodwill", "NOPAT ÷ average invested capital excluding goodwill"),
+    ("roic_ex_gw", "ROIC excluding goodwill and intangibles", "NOPAT ÷ average invested capital excluding goodwill and intangibles"),
 ]
 FCF_ROWS = [
     ("f_nopat", "NOPAT", "from the NOPAT table"),
