@@ -594,8 +594,17 @@ The workflow stays inside Deep Dive: enter a ticker, get everything, then Invest
 - **Stability:** `main.py` caches statements per ticker (rebuilt when data changes or after 6 hours) and allows at most 2 builds at once. 15 parallel builds had crashed the server.
 - **`xbrl_face.py` now also stores every fact from each filing we read** (with units). This fills SEC summary-feed gaps (TSMC FY2025) and adds company-specific items.
 - **Decided (McKinsey):** intangibles a business creates or licenses to operate (film/TV content, capitalised software, libraries, broadcast rights) are operating invested capital, and only acquired intangibles sit outside it. This is a generic rule in `valuation_view.operating_intangibles()`: it uses the filing's own balance-sheet label/tag, and the reclassified line is named on the page (e.g. Netflix "Content assets, net").
+- **Quarterly view (`quarterly.py`):**
+  - Endpoint: `/financials/statements/{ticker}?period=quarterly[&format=html]`.
+  - 8 quarters. Direct 3-month figures are used where filed; otherwise they are derived from YTD (Q2 = H1 − Q1, Q3 = 9M − H1, Q4 = FY − 9M or FY − earlier quarters), marked "d" with the formula.
+  - Q4 diluted shares = 4 × FY average − Q1..Q3 (approximate); Q4 EPS = net income ÷ diluted shares (labelled).
+  - Fiscal year ends come from 10-Ks only, because Amazon's 10-Qs carry TTM columns.
+  - Headings: "Q4 FY2026 · QE 26 Sep 2026" and "FY2026 · FYE 26 Sep 2026".
+  - Results: 8 US pilots pass 48/48 and AMZN 47/48. Open: ETSY 2026 and one TSLA quarter C3 red (likely a cash-definition difference).
+  - TSMC reports half-yearly, so it has no quarterly view.
+- **Session end (1 Jan 2027).** Last push: Q4 shares/EPS + QE/FYE headings.
 - **Next:**
-  - Quarters (10-Q, Q4 = FY − 9M).
+  - Fix the ETSY/TSLA quarterly C3 gaps.
   - Financial Information section in deep-dive.html (expandable heads, click-to-source, Copilot + comments).
   - Remaining C2 ambers (TSM, XOM, CAVA).
 
