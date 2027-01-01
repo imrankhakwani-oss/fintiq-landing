@@ -505,6 +505,108 @@ The workflow stays inside Deep Dive: enter a ticker, get everything, then Invest
 - Deep Dive bug fixed: when the ticker changes, open Technical/Catalyst sections reload; Valuation/Risk/Decision close; stale technical responses are ignored.
 - **Next:** discuss a new strategy in a new session; then Rate Pivot Desk.
 
+### 14.4 Deep Dive revamp — Financial Information section (28–29 Dec 2026)
+
+**Spec (source of truth):** "Deep Dive Financial Information — specification v1", https://claude.ai/artifact/4EzTVKSweZuWmpavsw9jsd. Read it before building.
+
+**Housekeeping done 28 Dec:**
+- The Search Console "not indexed" jump (~500 URLs) came from factor-screener.html linking every stock to the non-www `https://fintiq.uk/deep-dive.html?ticker=`. Fixed with a relative link plus nofollow; robots.txt sitemap → www; Stripe success/cancel URLs → www.
+- bulletin.html no longer overwrites the page title with the daily headline.
+- Half-Kelly wording softened ("sizing guide", "not a recommendation", 5–10% cap consistent).
+- Copilot fixes and the methodology note were already done.
+- The nightly Playbook cron should be disabled on cron-job.org.
+
+**Parked:** a new Playbook strategy, Rate Pivot Desk research, the withdrawn FQM article.
+
+**Vision:** Deep Dive becomes a fully agentic, audited product. Objectives: credibility, correctness, independence, user-friendliness, clarity, value for money. Later: a price rise (£10–£25), a phone app first with web second, and AI-service B2B options.
+
+**Principles:**
+- Code calculates, AI explains; no AI in numbers or data.
+- Every figure is cited.
+- Every key total is checked by an alternate route.
+- Facts are stored as filed and never overwritten.
+- Gaps are labelled honestly.
+- The McKinsey *Valuation* method prevails wherever anything differs from it.
+
+**Decisions:**
+- Financial Information becomes the first Deep Dive section, before Business Analysis.
+- Imran's account heads (financial information.xlsx: "Integrated FS" plus "valuation data") are the display layout, with additions: goodwill/intangibles, leases, D&A, interest split, dividends vs buybacks, SBC, a cash flow statement.
+- Equity investments are non-operating.
+- Excess cash is anything above 2% of revenue.
+- Operating taxes start from reported (effective) tax, adjusted at the statutory rate for the interest shield and non-operating items.
+- The section is part of the single paid Deep Dive product.
+- At least 4 peers are built and cached in the background.
+- MD&A and disclosures are shown source-first: quoted and linked, with a code-made year-on-year diff and a labelled, cited AI summary.
+- The Copilot becomes filing-grounded RAG: tools return data; it may only cite what it retrieved; code verifies every number and quote; nothing is fine-tuned.
+
+**Data:**
+- US: SEC XBRL (companyfacts plus full instances), stored in `/data/filings.db` (tables: companies, filings, facts_raw, line_map, statements, checks, filing_sections + FTS5).
+- Quarters: Q4 is derived as FY − 9M and labelled.
+- UK (later): ESEF/NSM first, then Companies House, then labelled Yahoo.
+
+**Checks:** C1–C14 (balance sheet, subtotals, cash roll-forward, NI ties, equity roll-forward, quarters, IC = funds, NOPAT bridge, FCF reconciliation, Yahoo cross-check ≤2%, sanity, restatements, freshness).
+
+**Pilot (15 companies):** AAPL, MSFT, AMZN, TSLA, XOM, KO, JNJ, BA, NFLX, COST, NVDA, GOOGL, TSM (20-F), ETSY, CAVA. Banks, insurers and REITs come later with their own templates.
+
+**Build progress (30–31 Dec 2026), all live on Railway with no UI change yet:**
+- `fintiq-api/filings_engine.py`:
+  - Builds `/data/filings.db` (companies, filings, facts_raw stored as filed with filer CIK; append-only).
+  - SEC companyfacts + submissions, including older pages.
+  - `PREDECESSORS` map (XOM → old Exxon CIK 0000034088).
+  - Endpoints: `/financials/ingest/{ticker|pilot}?token=`, `/financials/status`, `/financials/raw/{ticker}?tag=`.
+  - Railway env `EDGAR_USER_AGENT` = "Fintiq Research <email>".
+- `fintiq-api/fin_statements.py`:
+  - Annual IS / BS / changes in equity / CF in Imran's heads.
+  - Newest year first; "FY2026 · year ended 26 Sep 2026".
+  - Residual "Other" lines; proper sub-lines (no "of which").
+  - Lines added: redeemable (temporary) equity, interest expense, shares withheld for tax.
+  - Dividends fall back to cash paid (labelled).
+  - Checks: C1, C2a, C3, C4 (+ restricted cash), C5/C5b, C6 (base = larger of equity or 2% of assets), C12, C2 (coverage), C11.
+  - Endpoint `/financials/statements/{ticker}?format=html` (internal check page with source links).
+- `fintiq-api/xbrl_face.py`:
+  - Reads each annual filing's instance + presentation + label linkbases (or the schema-embedded linkbases, as for MSFT) into `face_items`.
+  - Company-specific lines appear with the company's own labels.
+  - C2 reconciles each "Other" line exactly to the filing's own lines; standard lines must cover ≥97% (Imran's rule), otherwise company items are listed under the "Other" line (uniform layout kept).
+  - Endpoints: `/financials/face/{ticker|pilot}?token=&force=`, `/financials/face-status`.
+- C11 Yahoo cross-check: 30 line items per year, 2% tolerance, amber only; the SEC figure always kept.
+- Pilot result (15 companies, 31 Dec):
+  - No red checks.
+  - Core C1/C5 pass everywhere; C3 passes except Tesla (~0.6%).
+  - C2: 440 pass / 146 amber / 14 n/a.
+  - C11: 1,543 pass / 110 amber (93%).
+- **Next session:**
+  - Investigate the remaining C2 ambers (e.g. MSFT 20, AMZN 14, TSM 13).
+  - Imran hand-checks 3 companies against their 10-Ks (suggested AAPL, KO, BA).
+  - Then Phase 2: quarters, valuation view, FCF reconciliation.
+
+**Progress 1 Jan 2027:**
+- **Imran's 10-K hand-check:** account-head balances are correct.
+- **Statements:**
+  - Restricted cash is now shown below closing cash, so the net equals balance-sheet cash.
+  - Subtotals are bold; Deep Dive will show them as expandable heads.
+  - Short-term investments are kept separate (ASC 305), but combined as excess cash in the valuation view.
+- **C2 fixes:** company section order, subtotal detection, equity boundary, income-type lines in opex → 537/600 tie exactly.
+- **`valuation_view.py` (Phase 2a):**
+  - Invested capital and its sources, NOPAT (operating tax = reported tax ± marginal rate on interest/other non-operating; USD 21%, TWD 20%, GBP/EUR 25%), ROIC (n/m when average IC ≤ 0), FCF = NOPAT − ΔIC, cash flow to investors reconciled to debt + equity holders + increase in excess cash.
+  - Checks C8/C9/C10 pass for all 15 pilot companies.
+  - Operating-income fallback: revenue − costs and expenses, else pretax + interest (XOM, JNJ).
+  - 6 years built, 5 shown.
+- **Stability:** `main.py` caches statements per ticker (rebuilt when data changes or after 6 hours) and allows at most 2 builds at once. 15 parallel builds had crashed the server.
+- **`xbrl_face.py` now also stores every fact from each filing we read** (with units). This fills SEC summary-feed gaps (TSMC FY2025) and adds company-specific items.
+- **Open for Imran:** treat Netflix content assets (tagged FiniteLivedIntangibleAssetsNet) as operating assets (McKinsey view)?
+- **Next:**
+  - Quarters (10-Q, Q4 = FY − 9M).
+  - Financial Information section in deep-dive.html (expandable heads, click-to-source, Copilot + comments).
+  - Remaining C2 ambers (TSM, XOM, CAVA).
+
+**Phases:**
+1. Facts DB and SEC ingestion; annual statements and checks for the pilot.
+2. Quarters, valuation view, FCF reconciliation; the UI section with Copilot and comments.
+3. Filing text, disclosures, RAG Copilot, peers.
+4. Other sections read from Financial Information.
+5. UK.
+6. Agentic monitoring.
+
 ---
 
 ## 15. Alpha Scanner — Technical Details

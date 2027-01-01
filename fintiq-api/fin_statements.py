@@ -30,7 +30,8 @@ YEARS_SHOWN = 5
 IS = [
     {"key": "revenue", "label": "Revenue", "tags": [
         "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
-        "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet", "Revenue"]},
+        "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet", "Revenue",
+        "RevenueFromContractsWithCustomers"]},
     {"key": "cost_of_revenue", "label": "Cost of revenue", "tags": [
         "CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold",
         "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization", "CostOfSales"]},
@@ -268,7 +269,9 @@ class Facts:
         self.currency = self._currency()
 
     def _currency(self):
-        for t in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenue", "Assets"):
+        # total assets first: foreign filers add convenience translations (e.g. TSMC shows some income lines in
+        # USD as well as TWD), but the balance sheet is in the reporting currency
+        for t in ("Assets", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenue"):
             units = [r["unit"] for r in self.by_tag.get(t, [])]
             if units:
                 return max(set(units), key=units.count)
@@ -307,7 +310,7 @@ class Facts:
         """Fiscal year-end dates = end dates of full-year revenue / net income / assets facts in annual reports."""
         ends = set()
         for t in ("NetIncomeLoss", "ProfitLoss", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenue",
-                  "ProfitLossAttributableToOwnersOfParent"):
+                  "ProfitLossAttributableToOwnersOfParent", "RevenueFromContractsWithCustomers"):
             for r in self.by_tag.get(t, []):
                 if r["period_start"] and 330 <= _days(r["period_start"], r["period_end"]) <= 400:
                     ends.add(r["period_end"])
