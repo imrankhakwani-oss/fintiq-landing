@@ -27,7 +27,15 @@ class QFacts(fs.Facts):
 
     def __init__(self, ticker):
         super().__init__(ticker)
-        self.fy_ends = fs.Facts.fiscal_year_ends(self)
+        # fiscal year ends come from ANNUAL reports only: some 10-Qs (Amazon) also show trailing-twelve-month
+        # columns, which would otherwise look like year ends at every quarter
+        annual = set(fs.Facts.FORMS)
+        ends = set()
+        for t in ("NetIncomeLoss", "ProfitLoss", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"):
+            for r in self.by_tag.get(t, []):
+                if r["form"] in annual and r["period_start"] and 330 <= _days(r["period_start"], r["period_end"]) <= 400:
+                    ends.add(r["period_end"])
+        self.fy_ends = sorted(ends)
         self.q_ends = self._quarter_ends()
 
     def _quarter_ends(self):
@@ -44,6 +52,9 @@ class QFacts(fs.Facts):
         if prev and _days(prev[-1], e) <= 380:
             return (date.fromisoformat(prev[-1]) + timedelta(days=1)).isoformat()
         return None
+
+    def fiscal_year_ends(self):
+        return list(self.fy_ends)
 
     def _dur(self, tag, start, end, unit):
         """Latest-filed fact for tag covering start..end (start matched within 7 days)."""
