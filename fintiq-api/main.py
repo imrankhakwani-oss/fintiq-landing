@@ -2821,9 +2821,17 @@ def _fs_cached_build(ticker: str):
     return out
 
 @app.get("/financials/statements/{ticker}")
-def financials_statements(ticker: str, format: str = "json"):
-    """Standard annual statements built by code from SEC facts, with sources and audit checks.
-    format=html gives the internal check page."""
+def financials_statements(ticker: str, format: str = "json", period: str = "annual"):
+    """Standard statements built by code from SEC facts, with sources and audit checks.
+    period=annual (5 years, with valuation view) | quarterly (8 quarters). format=html = internal check page."""
+    if period == "quarterly":
+        import quarterly as _q
+        with _fs_sem:
+            out = _q.build_quarterly(ticker)
+        if format == "html":
+            from fastapi.responses import HTMLResponse as _HR
+            return _HR(_fs.render_html(out))
+        return out
     out = _fs_cached_build(ticker)
     if format == "html":
         from fastapi.responses import HTMLResponse as _HR

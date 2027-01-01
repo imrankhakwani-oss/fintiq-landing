@@ -250,6 +250,8 @@ def _days(a, b):
 class Facts:
     """All annual-form facts of one company, indexed by tag; picks latest/first-reported values."""
 
+    FORMS = ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT", "10-KT/A")
+
     def __init__(self, ticker):
         fe.init_db()
         con = fe._db()
@@ -260,8 +262,8 @@ class Facts:
             "f.filed_date, IFNULL(f.cik, c.registry_id) AS cik, fl.url AS url "
             "FROM facts_raw f JOIN companies c ON c.ticker=f.ticker "
             "LEFT JOIN filings fl ON fl.accession_no=f.accession_no "
-            "WHERE f.ticker=? AND f.taxonomy!='dei' AND f.form IN ('10-K','10-K/A','20-F','20-F/A','40-F','40-F/A','10-KT','10-KT/A')",
-            (ticker,)).fetchall()
+            f"WHERE f.ticker=? AND f.taxonomy!='dei' AND f.form IN ({','.join('?' * len(self.FORMS))})",
+            (ticker, *self.FORMS)).fetchall()
         con.close()
         self.by_tag = {}
         for r in rows:
@@ -1003,6 +1005,8 @@ def render_html(out: dict) -> str:
                 s = c["source"]
                 if s and s.get("url"):
                     r = " <span class='r'>r</span>" if s.get("restated") else ""
+                    if s.get("derived"):
+                        r += f" <span class='r' title='derived: {s['derived']}'>d</span>"
                     tds.append(f"<td><a href='{s['url']}' target='_blank' title='{s['tag']} · {s['form']} filed {s['filed']}'>{txt}</a>{r}</td>")
                 elif s and s.get("sum_of"):
                     tds.append(f"<td class='calc' title='sum of tagged items: {c['formula']}'>{txt}</td>")
