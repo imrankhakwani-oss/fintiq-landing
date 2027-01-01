@@ -218,10 +218,19 @@ CF = [
         "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
         "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
         "EffectOfExchangeRateOnCashAndCashEquivalents", "EffectOfExchangeRateChangesOnCashAndCashEquivalents"]},
-    {"key": "cash_close", "label": "Closing cash", "instant": [
+    {"key": "cash_close", "label": "Closing cash (including restricted cash)", "instant": [
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndCashEquivalentsAtCarryingValue",
         "CashAndCashEquivalents"]},
+    # restricted cash sits inside the cash flow's closing cash but not in balance-sheet cash; showing it
+    # tells investors how much cash is not freely available (liquidity)
+    {"key": "cf_restricted", "label": "Less: restricted cash", "kind": "calc", "calc": "cash - cash_close"},
+    {"key": "cf_cash_bs", "label": "Cash and cash equivalents per balance sheet", "same_as": "cash"},
 ]
+
+# subtotals and totals are shown in bold on the check page (and as expandable heads in Deep Dive)
+SUBTOTALS = {"gross_profit", "total_opex", "operating_income", "non_operating", "pretax", "ni_continuing", "net_income",
+             "cash_sti", "total_ca", "total_nca", "total_assets", "total_cl", "total_ncl", "total_liabilities",
+             "total_equity", "total_le", "eq_close", "cfo", "cfi", "cff", "cash_close", "cf_cash_bs"}
 
 STATEMENTS = [("income", "Income statement", IS, "duration"), ("balance", "Balance sheet", BS, "instant"),
               ("equity", "Changes in equity", EQ, "duration"), ("cashflow", "Cash flow statement", CF, "duration")]
@@ -340,7 +349,8 @@ def build(ticker: str, store: bool = True) -> dict:
     for skey, sname, lines, kind in STATEMENTS:
         st = {"name": sname, "lines": []}
         for ln in lines:
-            row = {"key": ln["key"], "label": ln["label"], "memo": bool(ln.get("memo")), "values": {}}
+            row = {"key": ln["key"], "label": ln["label"], "memo": bool(ln.get("memo")),
+                   "subtotal": ln["key"] in SUBTOTALS, "values": {}}
             for e in periods:
                 v, src, formula = _line_value(F, ln, e, prior.get(e), kind, vals[e])
                 if v is not None and ln.get("neg") and v > 0:
@@ -940,7 +950,8 @@ def render_html(out: dict) -> str:
                     tds.append(f"<td class='calc' title='sum of tagged items: {c['formula']}'>{txt}</td>")
                 else:
                     tds.append(f"<td class='calc' title='{c['formula'] or ''}'>{txt}</td>")
-            h.append(f"<tr class='{'memo' if row['memo'] else ''}'><td>{row['label']}</td>{''.join(tds)}</tr>")
+            bold = " style='font-weight:600;border-top:1px solid #ccc'" if row["key"] in SUBTOTALS else ""
+            h.append(f"<tr class='{'memo' if row['memo'] else ''}'{bold}><td>{row['label']}</td>{''.join(tds)}</tr>")
             if row.get("items") and row.get("show_items"):
                 for it in row["items"]:
                     cells = "".join(f"<td class='memo' style='color:#888'>{_fmt(it['values'].get(p['end']))}</td>" for p in per)
