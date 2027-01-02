@@ -77,8 +77,27 @@ class QFacts(fs.Facts):
                 latest = max(c, key=lambda r: (r["filed_date"], r["accession_no"]))
                 first = min(c, key=lambda r: (r["filed_date"], r["accession_no"]))
                 return latest["value"], fs._src(latest, first)
-            if unit in ("shares", "per_share"):
-                continue                      # never derived
+            if unit == "per_share":
+                continue                      # EPS never subtracted (calculated later from income ÷ shares)
+            if unit == "shares":
+                # Q4 average shares (approximate) = 4 × full-year average − the three earlier quarters
+                s = self.fy_start(end)
+                fy = self._dur(tag, s, end, unit) if (s and end in self.fy_ends) else None
+                prev_q = [q for q in self.q_ends if s and s <= q < end]
+                earlier = []
+                for qe in prev_q:
+                    qs_ = [r for r in self.by_tag.get(tag, []) if r["period_end"] == qe and r["period_start"]
+                           and 80 <= _days(r["period_start"], qe) <= 100 and self._unit_ok(r, unit)]
+                    if not qs_:
+                        earlier = None
+                        break
+                    earlier.append(max(qs_, key=lambda r: (r["filed_date"], r["accession_no"])))
+                if fy and earlier and len(earlier) == 3:
+                    val = 4 * fy[0]["value"] - sum(r["value"] for r in earlier)
+                    return val, {"derived": "4 × full-year average − earlier quarters (approximate)", "tag": tag,
+                                 "sum_of": [fs._src(fy[0])] + [dict(fs._src(r), minus=True) for r in earlier],
+                                 "url": fs._src(fy[0])["url"], "form": fy[0]["form"], "filed": fy[0]["filed_date"]}
+                continue
             # 2. derived from year-to-date figures
             s = self.fy_start(end)
             if not s:
@@ -145,7 +164,7 @@ def build_quarterly(ticker):
     stmts = [s for s in fs.STATEMENTS if s[0] in ("income", "balance", "cashflow")]
     out = {"ticker": T, "name": F.co["name"], "currency": F.currency, "period_type": "quarterly",
            "map_version": fs.MAP_VERSION,
-           "periods": [{"end": e, "label": _q_label(e, F.fy_ends), "ended": "quarter ended " + fs._end_words(e)[11:]}
+           "periods": [{"end": e, "label": _q_label(e, F.fy_ends), "ended": "QE " + fs._end_words(e)[11:]}
                        for e in reversed(shown)],
            "statements": {}, "checks": [], "built_at": fe._now()}
     vals = {e: {} for e in calc}
@@ -174,6 +193,20 @@ def build_quarterly(ticker):
                     v, src, formula = fs._line_value(F, ln, e, prior.get(e), kind, vals[e])
                     vals[e][ln["key"]] = v
                     row["values"][e] = {"value": v, "source": src, "formula": formula}
+    # Q4 (or any quarter) with no filed EPS: calculated as net income ÷ diluted shares, labelled
+    eps_row = next(r for r in out["statements"]["income"]["lines"] if r["key"] == "eps_diluted")
+    for e in calc:
+        c = eps_row["values"][e]
+        ni, sh = vals[e].get("net_income"), vals[e].get("diluted_shares")
+        if c["value"] is None and ni is not None and sh:
+            ni_src = next((r["values"][e]["source"] for r in out["statements"]["income"]["lines"]
+                           if r["key"] == "net_income"), None) or {}
+            eps_row["values"][e] = {"value": ni / sh, "formula": "net income ÷ diluted shares",
+                                    "source": {"derived": "net income ÷ diluted shares (calculated; quarterly EPS may "
+                                                          "not add up to the annual figure)",
+                                               "tag": "EarningsPerShareDiluted", "url": ni_src.get("url"),
+                                               "form": ni_src.get("form"), "filed": ni_src.get("filed")}}
+            vals[e]["eps_diluted"] = ni / sh
     checks = fs.run_checks(F, shown, vals, prior)
     out["checks"] = [c for c in checks if c["id"] in ("C1", "C3", "C4", "C5", "C5b", "C12")]
     for st in out["statements"].values():

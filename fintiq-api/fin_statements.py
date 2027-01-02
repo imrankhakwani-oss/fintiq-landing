@@ -355,7 +355,7 @@ def build(ticker: str, store: bool = True) -> dict:
 
     out = {"ticker": T, "name": F.co["name"], "currency": F.currency, "map_version": MAP_VERSION,
            # newest year first (columns read left to right from the latest year)
-           "periods": [{"end": e, "label": _fy_label(e, F.co["fiscal_year_end"]), "ended": _end_words(e)}
+           "periods": [{"end": e, "label": _fy_label(e, F.co["fiscal_year_end"]), "ended": "FYE " + _end_words(e)[11:]}
                        for e in reversed(periods)],
            "statements": {}, "checks": [], "built_at": fe._now()}
     vals = {e: {} for e in calc_periods}     # line key → value per period (for formulas and checks)
