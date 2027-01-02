@@ -1122,6 +1122,9 @@ a{color:var(--gold);text-decoration:none}
 .fin-table tr.item td:first-child{padding-left:30px}
 .fin-table tr.child td:first-child{padding-left:22px}
 .fin-table tr.hide{display:none}
+.fin-table tr.fin-head td{padding:14px 12px 5px;font-size:0.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);border-bottom:1px solid rgba(245,166,35,.35);background:var(--card2)}
+.fin-table tr.alt td{background:rgba(129,140,248,.045)}
+.fin-table tr.alt td:first-child{font-style:italic;background:#0c1b30}
 .fin-lbl{display:flex;align-items:flex-start;gap:6px}
 .fin-chev{color:var(--gold);font-size:0.62rem;width:10px;flex:0 0 10px;margin-top:3px;cursor:pointer;transition:transform .15s}
 .fin-chev.open{transform:rotate(90deg)}
@@ -2205,6 +2208,7 @@ function _finLayout(lines) {
   const out = lines.map((r, i) => ({ r, i, parent: null, kids: 0 }));
   let run = [];
   out.forEach(o => {
+    if (o.r.heading) { run = []; return; }
     if (o.r.subtotal) {
       const foldable = run.filter(x => !FIN_ALWAYS_SHOWN.has(x.r.key));
       if (foldable.length >= FIN_FOLD_MIN) { foldable.forEach(x => x.parent = o.i); o.kids = foldable.length; }
@@ -2287,8 +2291,14 @@ function _finTable(d, key) {
   const lay = _finLayout(st.lines);
   let h = `<div class="fin-scroll"><table class="fin-table"><thead><tr><th>${escHtml(st.name)}</th>` +
     per.map(p => `<th>${escHtml(p.label)}<small>${escHtml(p.ended)}</small></th>`).join('') + `</tr></thead><tbody>`;
+  let alt = false;
   lay.forEach(o => {
     const r = o.r;
+    if (r.heading) {
+      alt = r.key !== 'h_ops';
+      h += `<tr class="fin-head"><td colspan="${per.length + 1}">${escHtml(r.label)}</td></tr>`;
+      return;
+    }
     if (r.values && per.every(p => { const c = r.values[p.end]; return !c || c.value === null || c.value === undefined; }) && !r.subtotal) return;
     const hidden = o.parent !== null && !_finGroupOpen(key, o.parent);
     const hasItems = r.items && r.items.length;
@@ -2296,7 +2306,7 @@ function _finTable(d, key) {
     const canOpen = o.kids > 0 || hasItems;
     const isOpen = o.kids > 0 ? _finGroupOpen(key, o.i) : itemsOpen;
     const chev = `<span class="fin-chev${canOpen ? (isOpen ? ' open' : '') : ' none'}"${canOpen ? ` onclick="_finFold('${key}','${o.kids > 0 ? o.i : 'items:' + r.key}')"` : ''}>▶</span>`;
-    const cls = [r.subtotal ? 'sub' : '', r.memo ? 'memo' : '', o.parent !== null ? 'child' : '', hidden ? 'hide' : ''].join(' ');
+    const cls = [r.subtotal ? 'sub' : '', r.memo ? 'memo' : '', o.parent !== null ? 'child' : '', hidden ? 'hide' : '', alt ? 'alt' : ''].join(' ');
     h += `<tr class="${cls}"><td><span class="fin-lbl">${chev}<span${canOpen ? ` style="cursor:pointer" onclick="_finFold('${key}','${o.kids > 0 ? o.i : 'items:' + r.key}')"` : ''}>${escHtml(r.label.replace(/^Memo: /, ''))}</span></span></td>`;
     per.forEach(p => {
       const c = r.values[p.end] || {};
@@ -2403,6 +2413,7 @@ function _finChecks(d) {
   const s = d.summary || {};
   const heading = p => { const x = (d.periods || []).find(q => q.end === p); return x ? x.ended : (p ? _finFmtDate(p) : ''); };
   const num = (v, c) => (v === null || v === undefined || typeof v !== 'number') ? '—'
+    : c.id === 'C13' ? (v * 100).toFixed(0) + '%'
     : (c.id === 'C2' && Math.abs(v) < 1.5 && v !== 0 ? (v * 100).toFixed(1) + '%' : _finNum(v));
   const rowH = c => `<tr><td style="min-width:260px"><span class="fin-st ${c.status === 'n/a' ? 'na' : c.status}">${escHtml(c.status)}</span> <b style="color:var(--text)">${escHtml(c.id)}</b> ${escHtml(c.name)}
       ${c.detail ? `<div style="color:var(--muted);font-size:0.68rem;margin-top:2px">${escHtml(String(c.detail))}</div>` : ''}</td>

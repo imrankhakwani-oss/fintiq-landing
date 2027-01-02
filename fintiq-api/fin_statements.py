@@ -393,7 +393,7 @@ def build(ticker: str, store: bool = True) -> dict:
         face = {}
     intang_row = next((r for r in out["statements"]["balance"]["lines"] if r["key"] == "intangibles"), None)
     intang_tags = {e: ((c.get("source") or {}).get("tag")) for e, c in (intang_row or {}).get("values", {}).items()}
-    out["checks"] += valuation_view.add(out, vals, calc_periods, periods, F.currency, face, intang_tags)
+    out["checks"] += valuation_view.add(out, vals, calc_periods, periods, F.currency, face, intang_tags, facts=F)
     for st in out["statements"].values():      # drop the hidden helper year from what is shown
         for row in st["lines"]:
             for e in hidden:
@@ -1017,6 +1017,9 @@ def render_html(out: dict) -> str:
     for skey, st in out["statements"].items():
         h.append(f"<h2>{st['name']}</h2><table><tr><th></th>" + "".join(f"<th>{p['label']}<br><small>{p['ended']}</small></th>" for p in per) + "</tr>")
         for row in st["lines"]:
+            if row.get("heading"):
+                h.append(f"<tr><td colspan='{len(per) + 1}' style='font-weight:700;color:#b70;padding-top:12px'>{row['label']}</td></tr>")
+                continue
             unit = row.get("unit") or next((ln.get("unit") for _, _, L, _ in STATEMENTS for ln in L
                                             if ln["key"] == row["key"]), None)
             tds = []
