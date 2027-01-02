@@ -431,14 +431,27 @@ CF_CASH_TAGS = [
 
 def _cf_cash(F, e, e_prior):
     """(close value, close source, open value, open source) using one cash definition at both dates."""
+    # a total-cash figure can never be below the balance sheet's cash and cash equivalents; some filers use
+    # the disposal-group tag for the held-for-sale part only (e.g. J&J's Kenvue cash), so such values are skipped
+    bs_tags = ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents", "Cash"]
+
+    def plausible(val, d):
+        floor, _ = F.pick(bs_tags, d, "instant")
+        return val is not None and (floor is None or val >= floor * 0.995)
     if e_prior:
         for tag in CF_CASH_TAGS:
             c, cs = F.pick([tag], e, "instant")
             o, os_ = F.pick([tag], e_prior, "instant")
-            if c is not None and o is not None:
+            if plausible(c, e) and plausible(o, e_prior):
                 return c, cs, o, os_
-    c, cs = F.pick(CF_CASH_TAGS, e, "instant")
-    o, os_ = F.pick(CF_CASH_TAGS, e_prior, "instant") if e_prior else (None, None)
+    def first_plausible(d):
+        for tag in CF_CASH_TAGS:
+            val, s = F.pick([tag], d, "instant")
+            if plausible(val, d):
+                return val, s
+        return None, None
+    c, cs = first_plausible(e)
+    o, os_ = first_plausible(e_prior) if e_prior else (None, None)
     return c, cs, o, os_
 
 
