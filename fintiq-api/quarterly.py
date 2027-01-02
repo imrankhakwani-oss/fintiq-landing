@@ -172,7 +172,7 @@ def build_quarterly(ticker):
         st = {"name": sname, "lines": []}
         for ln in lines:
             row = {"key": ln["key"], "label": ln["label"], "memo": bool(ln.get("memo")),
-                   "subtotal": ln["key"] in fs.SUBTOTALS, "values": {}}
+                   "subtotal": ln["key"] in fs.SUBTOTALS, "unit": ln.get("unit"), "values": {}}
             for e in calc:
                 v, src, formula = fs._line_value(F, ln, e, prior.get(e), kind, vals[e])
                 if v is not None and ln.get("neg") and v > 0:

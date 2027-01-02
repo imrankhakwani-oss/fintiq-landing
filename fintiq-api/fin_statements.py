@@ -359,7 +359,7 @@ def build(ticker: str, store: bool = True) -> dict:
         st = {"name": sname, "lines": []}
         for ln in lines:
             row = {"key": ln["key"], "label": ln["label"], "memo": bool(ln.get("memo")),
-                   "subtotal": ln["key"] in SUBTOTALS, "values": {}}
+                   "subtotal": ln["key"] in SUBTOTALS, "unit": ln.get("unit"), "values": {}}
             for e in calc_periods:
                 v, src, formula = _line_value(F, ln, e, prior.get(e), kind, vals[e])
                 if v is not None and ln.get("neg") and v > 0:

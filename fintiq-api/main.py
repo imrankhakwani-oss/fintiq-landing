@@ -2798,10 +2798,11 @@ _fs_cache: dict = {}
 _FS_TTL = 6 * 3600
 
 
-def _fs_cached_build(ticker: str):
+def _fs_cached_build(ticker: str, period: str = "annual"):
     """Statements are rebuilt only when the company's stored data changed or after 6 hours."""
     import time as _t
     T = ticker.upper().strip()
+    CK = T if period == "annual" else T + "|q"
     try:
         con = _fe._db()
         stamp = con.execute("SELECT IFNULL(last_ingested_at,'') FROM companies WHERE ticker=?", (T,)).fetchone()
@@ -2811,13 +2812,17 @@ def _fs_cached_build(ticker: str):
         key = (stamp[0] if stamp else "", face[0] if face else "")
     except Exception:
         key = ("", "")
-    hit = _fs_cache.get(T)
+    hit = _fs_cache.get(CK)
     if hit and hit[1] == key and _t.time() - hit[0] < _FS_TTL:
         return hit[2]
     with _fs_sem:
-        out = _fs.build(T)
+        if period == "annual":
+            out = _fs.build(T)
+        else:
+            import quarterly as _q
+            out = _q.build_quarterly(T)
     if not out.get("error"):
-        _fs_cache[T] = (_t.time(), key, out)
+        _fs_cache[CK] = (_t.time(), key, out)
     return out
 
 @app.get("/financials/statements/{ticker}")
@@ -2825,9 +2830,7 @@ def financials_statements(ticker: str, format: str = "json", period: str = "annu
     """Standard statements built by code from SEC facts, with sources and audit checks.
     period=annual (5 years, with valuation view) | quarterly (8 quarters). format=html = internal check page."""
     if period == "quarterly":
-        import quarterly as _q
-        with _fs_sem:
-            out = _q.build_quarterly(ticker)
+        out = _fs_cached_build(ticker, "quarterly")
         if format == "html":
             from fastapi.responses import HTMLResponse as _HR
             return _HR(_fs.render_html(out))
@@ -2851,6 +2854,131 @@ def financials_face(ticker: str, token: str = "", force: int = 0):
 @app.get("/financials/face-status")
 def financials_face_status():
     return _xf.status()
+
+def _fin_copilot_ctx(ticker: str, period: str = "annual") -> str:
+    """Compact text of the audited statements for the Copilot: millions, newest period first."""
+    out = _fs_cached_build(ticker, "quarterly" if period == "quarterly" else "annual")
+    if out.get("error"):
+        return f"Financial statements unavailable: {out['error']}"
+    per = out["periods"]
+    L = [f"{out.get('name')} ({out['ticker']}) — {'quarterly' if period == 'quarterly' else 'annual'} statements, "
+         f"{out['currency']} millions (EPS in units, shares in millions). Source: SEC filings, built by code.",
+         "Periods: " + " | ".join(f"{p['label']} ({p['ended']})" for p in per)]
+
+    def fmt(v, unit):
+        if v is None:
+            return "—"
+        if unit == "ratio":
+            return f"{v * 100:.1f}%"
+        if unit == "per_share":
+            return f"{v:.2f}"
+        return f"{v / 1e6:,.0f}"
+    for st in out["statements"].values():
+        L.append(f"\n[{st['name']}]")
+        for r in st["lines"]:
+            vs = [(r["values"].get(p["end"]) or {}) for p in per]
+            if all(c.get("value") in (None, 0) for c in vs):
+                continue
+            tag = " (derived)" if any((c.get("source") or {}).get("derived") for c in vs) else ""
+            L.append(f"{r['label']}{tag}: " + " | ".join(fmt(c.get("value"), r.get("unit")) for c in vs))
+            for it in (r.get("items") or [])[:12] if r.get("show_items") else []:
+                L.append(f"  · {it['label']}: " + " | ".join(fmt(it['values'].get(p['end']), None) for p in per))
+    s = out.get("summary", {})
+    L.append(f"\n[Checks] passed {s.get('pass', 0)}, amber {s.get('amber', 0)}, red {s.get('red', 0)}, n/a {s.get('n/a', 0)}")
+    for c in out.get("checks", []):
+        if c.get("status") in ("amber", "red"):
+            L.append(f"{c['status'].upper()} {c['id']} {c['name']} {c.get('period', '')}: {str(c.get('detail', ''))[:140]}")
+    return "\n".join(L)[:12000]
+
+
+# ── On-demand preparation for Deep Dive: a visitor opens Financial Information for a company we have
+# not read yet → read its SEC filings (facts, then each 10-K's face statements) in one background
+# queue, one company at a time. Existing companies are refreshed in the background after 3 days.
+_PREP = {"queue": [], "current": None, "stage": "", "errors": {}, "running": False, "done": set()}
+_PREP_LOCK = _fs_threading.Lock()
+_PREP_HITS: dict = {}
+_PREP_REFRESH_DAYS = 3
+
+
+def _prep_worker():
+    while True:
+        with _PREP_LOCK:
+            if not _PREP["queue"]:
+                _PREP.update(running=False, current=None, stage="")
+                return
+            t = _PREP["queue"].pop(0)
+            _PREP.update(current=t, stage="Reading SEC filings")
+        try:
+            _fe.ingest(t)
+            with _PREP_LOCK:
+                _PREP["stage"] = "Reading each annual report's statements"
+            _xf.run_ticker(t)
+            _fs_cache.pop(t, None); _fs_cache.pop(t + "|q", None)
+            with _PREP_LOCK:
+                _PREP["done"].add(t)
+        except Exception as e:
+            print(f"[PREP] {t}: {e}", flush=True)
+            with _PREP_LOCK:
+                _PREP["errors"][t] = str(e)[:200]
+
+
+def _prep_queue(T):
+    with _PREP_LOCK:
+        if T != _PREP["current"] and T not in _PREP["queue"]:
+            _PREP["queue"].append(T)
+        _PREP["errors"].pop(T, None)
+        if not _PREP["running"]:
+            _PREP["running"] = True
+            _fs_threading.Thread(target=_prep_worker, daemon=True).start()
+
+
+@app.get("/financials/prepare/{ticker}")
+def financials_prepare(ticker: str, request: Request):
+    """Deep Dive calls this first. → ready | processing (poll again) | unsupported | error."""
+    import time as _t
+    T = (ticker or "").upper().strip()[:12]
+    if not T or any(c in T for c in "^=/ ") or (
+            "." in T and T.split(".")[-1] in ("L", "PA", "DE", "AS", "SW", "TO", "HK", "T", "MI", "MC", "AX")):
+        return {"ticker": T, "status": "unsupported",
+                "message": "Financial Information covers US-listed companies (SEC filers) for now. UK filings are coming."}
+    with _PREP_LOCK:
+        if T in _PREP["errors"]:
+            return {"ticker": T, "status": "error", "message": _PREP["errors"][T]}
+        if T == _PREP["current"] or T in _PREP["queue"]:
+            pos = 0 if T == _PREP["current"] else _PREP["queue"].index(T) + 1
+            return {"ticker": T, "status": "processing", "stage": _PREP["stage"] if pos == 0 else "Waiting in queue",
+                    "position": pos}
+    try:
+        con = _fe._db()
+        row = con.execute("SELECT last_ingested_at FROM companies WHERE ticker=?", (T,)).fetchone()
+        face = con.execute("SELECT COUNT(*) FROM face_done WHERE ticker=? AND status='ok'", (T,)).fetchone() \
+            if con.execute("SELECT name FROM sqlite_master WHERE name='face_done'").fetchone() else (0,)
+        con.close()
+    except Exception:
+        _fe.init_db(); row, face = None, (0,)
+    if row and row[0] and (face[0] or T in _PREP["done"]):
+        try:
+            from datetime import datetime as _dt, timezone as _tz
+            age = (_dt.now(_tz.utc) - _dt.fromisoformat(row[0].replace("Z", "+00:00"))).days
+        except Exception:
+            age = 0
+        if age >= _PREP_REFRESH_DAYS:
+            _prep_queue(T)          # serve what we have; refresh quietly for next time
+        return {"ticker": T, "status": "ready", "last_read": row[0]}
+    # new company: light rate limit per visitor IP (10 new companies / hour)
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+    hits = [h for h in _PREP_HITS.get(ip, []) if _t.time() - h < 3600]
+    if len(hits) >= 10:
+        return {"ticker": T, "status": "error", "message": "Too many new companies requested — please try again in an hour."}
+    try:
+        if not _fe.lookup_cik(T):
+            return {"ticker": T, "status": "unsupported",
+                    "message": f"{T} is not in the SEC's list of filers, so there are no US filings to read."}
+    except Exception:
+        pass
+    _PREP_HITS[ip] = hits + [_t.time()]
+    _prep_queue(T)
+    return {"ticker": T, "status": "processing", "stage": "Starting", "position": 0}
 
 @app.get("/financials/raw/{ticker}")
 def financials_raw(ticker: str, tag: str = "", limit: int = 40):
@@ -5535,6 +5663,12 @@ def fundamentals_chat(payload: dict):
         raise HTTPException(status_code=400, detail="messages required")
 
     data_ctx   = _json.dumps(section_data, indent=2)[:6000]
+    if section == "financials":
+        # the audited statements are rebuilt from our own store (not trusted from the browser)
+        try:
+            data_ctx = _fin_copilot_ctx(ticker, section_data.get("period") or "annual")
+        except Exception as _e:
+            print(f"[FIN COPILOT] {ticker}: {_e}", flush=True)
     prior_ctx  = _json.dumps(session_ctx,  indent=2)[:1500] if session_ctx else "No prior sections completed."
 
     # ── PUSHBACK MANDATE (applies to ALL sections) ──
@@ -5623,6 +5757,12 @@ The valuation_state field shows the user's current live DCF inputs — reference
     elif section == "catalyst":
         specialist = f"You are the Catalyst Tracker Specialist for {ticker}. Your domain: upcoming earnings dates, analyst rating change history, short interest levels, recent news sentiment, and which specific events are most likely to move the stock in the next 30–90 days."
         scope_note = "If the user asks about valuation or technicals, direct them to those sections."
+
+    elif section == "financials":
+        specialist = f"""You are the Financial Statements Specialist for {ticker}. Your domain: the audited statements shown on screen — income statement, balance sheet, changes in equity, cash flow, the McKinsey valuation view (invested capital, NOPAT, ROIC) and free cash flow — built by Fintiq's code from {ticker}'s SEC filings, plus the audit checks run on them.
+NUMBERS RULE — NON-NEGOTIABLE: every figure you state must appear in the LIVE DATA SNAPSHOT (amounts are in millions of the stated currency). Cite the period heading with it (e.g. "FYE 27 Sep 2025"). Do not bring in figures from memory or the web for these statements. If you compare two shown figures (a change or a share), show the arithmetic and say it is calculated from the figures shown. If something is not in the snapshot, say it is not in the audited statements yet.
+Explain what drives the numbers, what changed year to year, quality of earnings (NOPAT vs net income, cash conversion), capital intensity and how invested capital is funded. When a check is amber or red, explain what it means for trust in that figure. Lines marked derived were calculated (e.g. Q4 = full year − nine months)."""
+        scope_note = "For valuation multiples or DCF, say: 'That's covered in the Valuation section.' For business model questions, point to Business Analysis."
 
     elif section in ("decision", "conviction"):
         specialist = f"You are the Conviction & Decision Specialist for {ticker}. Your domain: synthesising all prior section conclusions into a final investment decision framework. You have access to everything the user has concluded across all six sections. Your job is to stress-test the final thesis, surface any remaining contradictions across sections, and help the user arrive at a well-reasoned, defensible conviction score and position size."

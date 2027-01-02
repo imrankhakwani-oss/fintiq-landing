@@ -1090,6 +1090,65 @@ a{color:var(--gold);text-decoration:none}
   .nav-links.mobile-open{display:flex}
   .nav-links a{padding:14px 5%;font-size:1rem;border-bottom:1px solid rgba(255,255,255,0.05)}
 }
+
+/* ── FINANCIAL INFORMATION ── navy + gold (gold = interactive); green/amber/red only for checks; negatives red */
+#fin-content{padding:16px 18px}
+@media(max-width:768px){#fin-content{padding:12px 10px}}
+.fin-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
+.fin-toggle{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.fin-toggle button{background:none;border:none;color:var(--dim);font-size:0.74rem;font-weight:600;padding:6px 14px;cursor:pointer}
+.fin-toggle button.on{background:var(--gold2);color:var(--gold)}
+.fin-checks-badge{font-size:0.7rem;font-weight:700;border-radius:20px;padding:4px 11px;cursor:pointer;border:1px solid}
+.fin-checks-badge.ok{color:var(--green);border-color:rgba(16,185,129,.35);background:rgba(16,185,129,.08)}
+.fin-checks-badge.warn{color:#f59e0b;border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.08)}
+.fin-checks-badge.bad{color:var(--red);border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.08)}
+.fin-btn{background:none;border:1px solid var(--border);color:var(--dim);border-radius:7px;padding:5px 11px;font-size:0.7rem;cursor:pointer}
+.fin-btn:hover{border-color:var(--gold);color:var(--gold)}
+.fin-units{font-size:0.68rem;color:var(--muted);margin-left:auto}
+.fin-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border);margin-bottom:10px;scrollbar-width:none}
+.fin-tabs::-webkit-scrollbar{display:none}
+.fin-tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-size:0.75rem;font-weight:600;padding:8px 11px;cursor:pointer;white-space:nowrap}
+.fin-tab.on{color:var(--gold);border-bottom-color:var(--gold)}
+.fin-tab:hover{color:var(--text)}
+.fin-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:var(--card2)}
+.fin-table{border-collapse:collapse;width:100%;font-size:0.76rem;font-variant-numeric:tabular-nums}
+.fin-table th{position:sticky;top:0;background:var(--card);color:var(--dim);font-weight:700;text-align:right;padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+.fin-table th small{display:block;font-weight:500;color:var(--muted);font-size:0.62rem;margin-top:2px}
+.fin-table td{padding:5px 12px;text-align:right;border-bottom:1px solid rgba(30,58,95,.45);white-space:nowrap}
+.fin-table td:first-child,.fin-table th:first-child{text-align:left;position:sticky;left:0;background:var(--card2);z-index:1;min-width:230px;max-width:340px;white-space:normal}
+.fin-table th:first-child{background:var(--card);z-index:2}
+.fin-table tr.sub td{font-weight:700;border-top:1px solid var(--border);color:#f8fafc}
+.fin-table tr.memo td,.fin-table tr.item td{color:var(--dim);font-size:0.72rem}
+.fin-table tr.item td:first-child{padding-left:30px}
+.fin-table tr.child td:first-child{padding-left:22px}
+.fin-table tr.hide{display:none}
+.fin-lbl{display:flex;align-items:flex-start;gap:6px}
+.fin-chev{color:var(--gold);font-size:0.62rem;width:10px;flex:0 0 10px;margin-top:3px;cursor:pointer;transition:transform .15s}
+.fin-chev.open{transform:rotate(90deg)}
+.fin-chev.none{visibility:hidden}
+.fin-v{cursor:pointer;color:#f8fafc}
+.fin-v.filed{color:#cbd5e1;border-bottom:1px dotted rgba(245,166,35,.7)}
+.fin-v.neg{color:#f87171}
+.fin-v:hover{color:var(--gold)}
+.fin-mk{font-size:0.56rem;color:var(--dim);margin-left:2px;vertical-align:super}
+.fin-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:0.66rem;color:var(--muted);margin:10px 2px 4px}
+.fin-legend b{font-weight:600;color:var(--dim)}
+.fin-pop{position:fixed;z-index:9999;width:min(360px,92vw);background:#0b1a2e;border:1px solid var(--gold);border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:0.74rem;color:var(--text);line-height:1.5}
+.fin-pop h4{margin:0 0 2px;font-size:0.8rem;color:var(--gold)}
+.fin-pop .big{font-size:1.05rem;font-weight:700;margin:4px 0 8px}
+.fin-pop .row{margin:3px 0;color:var(--dim)}
+.fin-pop .row b{color:var(--text);font-weight:600}
+.fin-pop code{font-size:0.68rem;color:#cbd5e1;background:rgba(148,163,184,.1);padding:1px 5px;border-radius:4px;word-break:break-all}
+.fin-pop a{color:var(--gold);text-decoration:none;font-weight:600}
+.fin-pop .x{position:absolute;top:6px;right:10px;background:none;border:none;color:var(--muted);font-size:1rem;cursor:pointer}
+.fin-st{display:inline-block;font-size:0.62rem;font-weight:700;border-radius:20px;padding:1px 8px;text-transform:uppercase}
+.fin-st.pass{color:var(--green);background:rgba(16,185,129,.1)}
+.fin-st.amber{color:#f59e0b;background:rgba(245,158,11,.1)}
+.fin-st.red{color:var(--red);background:rgba(239,68,68,.12)}
+.fin-st.na{color:var(--muted);background:rgba(100,116,139,.12)}
+.fin-msg{padding:22px;text-align:center;color:var(--dim);font-size:0.82rem;line-height:1.6}
+.fin-note{font-size:0.68rem;color:var(--muted);margin:8px 2px 0;line-height:1.5}
+@media(max-width:768px){.fin-table td:first-child,.fin-table th:first-child{min-width:150px}.fin-units{margin-left:0;width:100%}}
 </style>
 </head>
 <body>
@@ -1272,6 +1331,7 @@ a{color:var(--gold);text-decoration:none}
   <div class="session-inner">
     <div class="session-label">Session</div>
     <div class="session-badges" id="session-badges">
+      <span class="session-badge s-pending" id="sb-financials">Financials</span>
       <span class="session-badge s-pending" id="sb-fundamentals">Fundamentals</span>
       <span class="session-badge s-pending" id="sb-catalyst">Catalyst</span>
       <span class="session-badge s-pending" id="sb-technical">Technical</span>
@@ -1285,6 +1345,23 @@ a{color:var(--gold);text-decoration:none}
 
 <!-- Main -->
 <div class="main" id="main-content">
+
+  <!-- 0. Financial Information (audited statements from filings) -->
+  <div class="section-accordion" id="acc-financials">
+    <div class="section-header" onclick="toggleSection('financials')">
+      <div class="section-icon">📑</div>
+      <div>
+        <div class="section-title">Financial Information</div>
+        <div class="section-desc">Statements from the company's own filings — every figure cited, every total checked</div>
+        <div class="section-data-src">Data: SEC EDGAR filings (XBRL) · built and checked by code · Yahoo Finance cross-check</div>
+      </div>
+      <span class="section-status" id="status-financials" style="display:none"></span>
+      <span class="section-chevron" id="chev-financials">▼</span>
+    </div>
+    <div class="section-body" id="body-financials">
+      <div id="fin-content"><div class="fin-msg">Search for a company to see its financial statements.</div></div>
+    </div>
+  </div>
 
   <!-- 1. Fundamentals -->
   <div class="section-accordion" id="acc-fundamentals">
@@ -1592,7 +1669,8 @@ let _atpTrade = 'long'; // current trade direction in add modal
 let _chatHistory = { fundamentals: [], valuation: [], technical: [], catalyst: [], risk: [], decision: [] };
 
 // Which sections have been opened (for lazy loading)
-let _sectionOpened = { fundamentals: false, valuation: false, technical: false, risk: false, catalyst: false, decision: false };
+let _fin = { period: 'annual', tab: 'income', data: {}, open: {}, ticker: null };
+let _sectionOpened = { financials: false, fundamentals: false, valuation: false, technical: false, risk: false, catalyst: false, decision: false };
 
 // ── URL param on load ──
 // ── Session persistence — save/restore API data across page navigations ──
@@ -1884,6 +1962,7 @@ function _doAnalysis(ticker) {
   if (_session.ticker !== ticker) {
     _session = {
       ticker,
+      financials:   { data: null, chat_conclusions: null, completed: false },
       fundamentals: { data: null, chat_conclusions: null, completed: false },
       valuation:    { data: null, chat_conclusions: null, completed: false },
       technical:    { data: null, chat_conclusions: null, completed: false },
@@ -1891,8 +1970,9 @@ function _doAnalysis(ticker) {
       catalyst:     { data: null, chat_conclusions: null, completed: false },
       decision:     { data: null, completed: false },
     };
-    _chatHistory = { fundamentals: [], valuation: [], technical: [], risk: [], catalyst: [], decision: [] };
-    _sectionOpened = { fundamentals: false, valuation: false, technical: false, risk: false, catalyst: false, decision: false };
+    _chatHistory = { financials: [], fundamentals: [], valuation: [], technical: [], risk: [], catalyst: [], decision: [] };
+    _sectionOpened = { financials: false, fundamentals: false, valuation: false, technical: false, risk: false, catalyst: false, decision: false };
+    _fin = { period: 'annual', tab: 'income', data: {}, open: {}, ticker: null };
     _vs = {};  // clear stale valuation state so previous ticker's DCF never bleeds through
     // Clear rendered valuation content — without this, old ticker's DCF card stays visible
     const _valBody = document.getElementById('body-valuation');
@@ -1915,11 +1995,13 @@ function _doAnalysis(ticker) {
 
   // Start loading fundamentals in background — section stays collapsed
   _triggerSectionLoad('fundamentals');
+  // Financial Information too: for a company not read yet this starts reading its SEC filings now
+  _triggerSectionLoad('financials');
 
   // Sections left open from the previous ticker would otherwise keep showing its data:
   // reload the ones that load independently; close the ones built from other sections' data
   // (valuation, risk, decision) so they rebuild for the new ticker when reopened.
-  ['technical', 'catalyst'].forEach(s => {
+  ['financials', 'technical', 'catalyst'].forEach(s => {
     const b = document.getElementById('body-' + s);
     if (b && b.classList.contains('open')) _triggerSectionLoad(s);
   });
@@ -1943,7 +2025,7 @@ function resetSession() {
   _session.risk = null;
   _decAIResult = null;
   _decDirection = 'long';
-  ['fundamentals','valuation','technical','risk','catalyst','decision'].forEach(s => {
+  ['financials','fundamentals','valuation','technical','risk','catalyst','decision'].forEach(s => {
     document.getElementById('body-'+s).classList.remove('open');
     document.getElementById('chev-'+s).classList.remove('open');
   });
@@ -1981,6 +2063,7 @@ function openSection(name) {
 function _triggerSectionLoad(name) {
   if (!_sectionOpened[name]) {
     _sectionOpened[name] = true;
+    if (name === 'financials') loadFinancials();
     if (name === 'fundamentals') loadFundamentals();
     if (name === 'valuation') renderValuation(_session.fundamentals.data);
     if (name === 'technical') loadTechnical();
@@ -2023,10 +2106,346 @@ function setStatus(name, state) {
 }
 
 function updateSessionBadges() {
-  ['fundamentals','valuation','technical','catalyst','decision'].forEach(s => {
+  ['financials','fundamentals','valuation','technical','catalyst','decision'].forEach(s => {
     const el = document.getElementById('sb-'+s);
+    if (!el || !_session[s]) return;
     el.className = 'session-badge ' + (_session[s].completed ? 's-done' : 's-pending');
   });
+}
+
+// ── Financial Information: statements built by code from the company's filings ──
+const FIN_TABS = [
+  ['income', 'Income statement'], ['balance', 'Balance sheet'], ['equity', 'Changes in equity'],
+  ['cashflow', 'Cash flow'], ['valuation', 'Invested capital'], ['nopat', 'NOPAT & ROIC'],
+  ['fcf', 'Free cash flow'], ['checks', 'Checks'],
+];
+const FIN_ALWAYS_SHOWN = new Set(['revenue']);   // never folded away under a total
+const FIN_FOLD_MIN = 3;                          // totals with 3+ components fold them (click to expand)
+
+const FIN_OPEN_DEFAULT = new Set(['equity', 'valuation', 'nopat', 'fcf']);   // read as a walk-through: start expanded
+function _finGroupOpen(key, i) { return _fin.open[`${key}:${i}`] ?? FIN_OPEN_DEFAULT.has(key); }
+function _finEl() { return document.getElementById('fin-content'); }
+
+async function loadFinancials() {
+  const T = _session.ticker;
+  if (!T) return;
+  if (_fin.ticker !== T) _fin = { period: 'annual', tab: 'income', data: {}, open: {}, ticker: T };
+  if (_fin.data[_fin.period]) { _finRender(); return; }
+  _finEl().innerHTML = `<div class="loading-block" style="display:flex"><div class="spinner"></div>
+    <div style="color:var(--muted);font-size:0.82rem">Loading ${escHtml(T)} statements from its filings…</div></div>`;
+  let p;
+  try {
+    p = await (await fetch(`${API}/financials/prepare/${encodeURIComponent(T)}`)).json();
+  } catch (e) { return _finError('Could not reach the Fintiq server. Please try again.'); }
+  if (_session.ticker !== T) return;
+  if (p.status === 'unsupported') {
+    _finEl().innerHTML = `<div class="fin-msg">${escHtml(p.message || 'Not available for this company yet.')}</div>`;
+    return;
+  }
+  if (p.status === 'error') return _finError(p.message || 'Something went wrong reading the filings.');
+  if (p.status === 'processing') {
+    _finEl().innerHTML = `<div class="loading-block" style="display:flex"><div class="spinner"></div>
+      <div style="color:var(--dim);font-size:0.82rem;text-align:center;line-height:1.6">
+        First look at ${escHtml(T)}: reading its SEC filings and each annual report's statements.<br>
+        <span style="color:var(--muted);font-size:0.74rem">${escHtml(p.stage || 'Working')}${p.position > 0 ? ' · ' + p.position + ' ahead' : ''} — usually 1 to 3 minutes, only the first time. You can carry on with other sections.</span>
+      </div></div>`;
+    setTimeout(() => { if (_session.ticker === T && !_fin.data[_fin.period]) loadFinancials(); }, 6000);
+    return;
+  }
+  await _finFetch(_fin.period);
+}
+
+async function _finFetch(period) {
+  const T = _session.ticker;
+  try {
+    const r = await fetch(`${API}/financials/statements/${encodeURIComponent(T)}?period=${period}`);
+    const d = await r.json();
+    if (_session.ticker !== T) return;
+    _fin.data[period] = d;
+  } catch (e) { return _finError('Could not load the statements. Please try again.'); }
+  const d = _fin.data[period];
+  if (!d.error) {
+    _session.financials = _session.financials || {};
+    _session.financials.data = { period, summary: d.summary, currency: d.currency,
+                                 periods: (d.periods || []).map(x => x.ended) };
+    _session.financials.completed = true;
+    setStatus('financials', 'done');
+    updateSessionBadges();
+  }
+  _finRender();
+}
+
+function _finError(msg) {
+  _finEl().innerHTML = `<div class="fin-msg">${escHtml(msg)}<br><br>
+    <button class="fin-btn" onclick="_fin.data={};loadFinancials()">Try again</button></div>`;
+}
+
+function _finSetPeriod(p) {
+  if (_fin.period === p) return;
+  _fin.period = p;
+  if (_fin.tab !== 'checks' && !['income', 'balance', 'cashflow'].includes(_fin.tab) && p === 'quarterly') _fin.tab = 'income';
+  if (_fin.data[p]) _finRender(); else { _finRender(true); _finFetch(p); }
+}
+function _finSetTab(t) { _fin.tab = t; _finRender(); }
+
+function _finNum(v, unit) {
+  if (v === null || v === undefined) return '—';
+  let s;
+  if (unit === 'ratio') s = (Math.abs(v) * 100).toFixed(1) + '%';
+  else if (unit === 'per_share') s = Math.abs(v).toFixed(2);
+  else {
+    const m = Math.abs(v) / 1e6;
+    s = m.toLocaleString('en-GB', { maximumFractionDigits: m < 10 && m !== 0 ? 1 : 0, minimumFractionDigits: 0 });
+  }
+  return v < 0 ? `(${s})` : s;
+}
+
+// rows → [{row, kind:'head'|'child'|'plain', group}] : components fold under the total that follows them
+function _finLayout(lines) {
+  const out = lines.map((r, i) => ({ r, i, parent: null, kids: 0 }));
+  let run = [];
+  out.forEach(o => {
+    if (o.r.subtotal) {
+      const foldable = run.filter(x => !FIN_ALWAYS_SHOWN.has(x.r.key));
+      if (foldable.length >= FIN_FOLD_MIN) { foldable.forEach(x => x.parent = o.i); o.kids = foldable.length; }
+      run = [];
+    } else if (!o.r.memo) run.push(o);
+  });
+  return out;
+}
+
+function _finRender(loadingOnly) {
+  const d = _fin.data[_fin.period];
+  const bar = _finBar(d);
+  if (loadingOnly || !d) {
+    _finMain(bar + `<div class="loading-block" style="display:flex"><div class="spinner"></div>
+      <div style="color:var(--muted);font-size:0.82rem">Building ${_fin.period} statements…</div></div>`);
+    return;
+  }
+  if (d.error) {
+    _finMain(bar + `<div class="fin-msg">${escHtml(d.error.replace(' — run /financials/ingest first.', '.'))}</div>`);
+    return;
+  }
+  const tabs = FIN_TABS.filter(([k]) => k === 'checks' || d.statements[k]);
+  if (!tabs.find(([k]) => k === _fin.tab)) _fin.tab = 'income';
+  let h = bar + `<div class="fin-tabs">` + tabs.map(([k, n]) =>
+    `<button class="fin-tab${_fin.tab === k ? ' on' : ''}" onclick="_finSetTab('${k}')">${n}${k === 'checks' ? _finCheckCount(d) : ''}</button>`).join('') + `</div>`;
+  h += _fin.tab === 'checks' ? _finChecks(d) : _finTable(d, _fin.tab);
+  h += `<div class="fin-legend">
+      <span><b style="color:#cbd5e1;border-bottom:1px dotted var(--gold)">1,234</b> from the filing — click for the source</span>
+      <span><b style="color:#f8fafc">1,234</b> calculated by code — click for the formula</span>
+      <span><b style="color:#f87171">(1,234)</b> negative</span>
+      <span><b>d</b> derived (e.g. Q4 = full year − 9 months)</span><span><b>r</b> restated since first reported</span>
+      <span><b style="color:var(--gold)">▸</b> click to show components</span></div>`;
+  if (_fin.tab === 'valuation' || _fin.tab === 'nopat' || _fin.tab === 'fcf') {
+    const vr = d.valuation_rules || {};
+    h += `<div class="fin-note">Reorganised from the statements above using the McKinsey method (${escHtml(vr.method || 'Koller, Goedhart, Wessels')}): operating cash = ${((vr.operating_cash_pct_of_revenue || 0.02) * 100).toFixed(0)}% of revenue, anything above is excess cash; equity investments are non-operating; operating taxes start from reported tax adjusted at the ${vr.marginal_tax_rate ? (vr.marginal_tax_rate * 100).toFixed(0) + '%' : 'statutory'} marginal rate; content, software and similar operating intangibles stay in invested capital.</div>`;
+  }
+  _finMain(h);
+  // the Copilot is drawn once per company so re-drawing the tables never wipes the conversation
+  if (!document.getElementById('copilot-financials')) {
+    const cp = document.createElement('div');
+    cp.id = 'fin-copilot-wrap';
+    cp.innerHTML = renderCopilot('financials');
+    _finEl().appendChild(cp);
+  }
+}
+
+function _finMain(html) {
+  let m = document.getElementById('fin-main');
+  if (!m) { _finEl().innerHTML = '<div id="fin-main"></div>'; m = document.getElementById('fin-main'); }
+  m.innerHTML = html;
+}
+
+function _finCheckCount(d) {
+  const s = d.summary || {};
+  const bad = (s.red || 0), warn = (s.amber || 0);
+  return bad ? ` <span style="color:var(--red)">● ${bad}</span>` : warn ? ` <span style="color:#f59e0b">● ${warn}</span>` : '';
+}
+
+function _finBar(d) {
+  const s = (d && d.summary) || null;
+  let badge = '';
+  if (s && !d.error) {
+    const run = (s.pass || 0) + (s.amber || 0) + (s.red || 0);
+    const cls = s.red ? 'bad' : s.amber ? 'warn' : 'ok';
+    badge = `<span class="fin-checks-badge ${cls}" onclick="_finSetTab('checks')" title="Open the Checks tab">✓ ${s.pass || 0} of ${run} checks passed${s.amber ? ' · ' + s.amber + ' to review' : ''}${s.red ? ' · ' + s.red + ' failed' : ''}</span>`;
+  }
+  const cur = d && d.currency ? d.currency : '';
+  return `<div class="fin-bar">
+    <div class="fin-toggle"><button class="${_fin.period === 'annual' ? 'on' : ''}" onclick="_finSetPeriod('annual')">Annual</button><button class="${_fin.period === 'quarterly' ? 'on' : ''}" onclick="_finSetPeriod('quarterly')">Quarterly</button></div>
+    ${badge}
+    ${d && !d.error ? `<button class="fin-btn" onclick="_finExpandAll(true)">Expand all</button><button class="fin-btn" onclick="_finExpandAll(false)">Collapse all</button><button class="fin-btn" onclick="_finCSV()">⬇ CSV</button>` : ''}
+    ${cur ? `<span class="fin-units">${cur} millions · per-share figures in ${cur} · shares in millions</span>` : ''}
+  </div>`;
+}
+
+function _finTable(d, key) {
+  const st = d.statements[key];
+  if (!st) return `<div class="fin-msg">Not available for this view.</div>`;
+  const per = d.periods;
+  const lay = _finLayout(st.lines);
+  let h = `<div class="fin-scroll"><table class="fin-table"><thead><tr><th>${escHtml(st.name)}</th>` +
+    per.map(p => `<th>${escHtml(p.label)}<small>${escHtml(p.ended)}</small></th>`).join('') + `</tr></thead><tbody>`;
+  lay.forEach(o => {
+    const r = o.r;
+    if (r.values && per.every(p => { const c = r.values[p.end]; return !c || c.value === null || c.value === undefined; }) && !r.subtotal) return;
+    const hidden = o.parent !== null && !_finGroupOpen(key, o.parent);
+    const hasItems = r.items && r.items.length;
+    const itemsOpen = hasItems && (_fin.open[`${key}:items:${r.key}`] ?? !!r.show_items);
+    const canOpen = o.kids > 0 || hasItems;
+    const isOpen = o.kids > 0 ? _finGroupOpen(key, o.i) : itemsOpen;
+    const chev = `<span class="fin-chev${canOpen ? (isOpen ? ' open' : '') : ' none'}"${canOpen ? ` onclick="_finFold('${key}','${o.kids > 0 ? o.i : 'items:' + r.key}')"` : ''}>▶</span>`;
+    const cls = [r.subtotal ? 'sub' : '', r.memo ? 'memo' : '', o.parent !== null ? 'child' : '', hidden ? 'hide' : ''].join(' ');
+    h += `<tr class="${cls}"><td><span class="fin-lbl">${chev}<span${canOpen ? ` style="cursor:pointer" onclick="_finFold('${key}','${o.kids > 0 ? o.i : 'items:' + r.key}')"` : ''}>${escHtml(r.label.replace(/^Memo: /, ''))}</span></span></td>`;
+    per.forEach(p => {
+      const c = r.values[p.end] || {};
+      const v = c.value, s = c.source;
+      const unit = r.unit === 'shares' ? null : r.unit;
+      const txt = r.unit === 'shares' ? (v == null ? '—' : (v / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 0 })) : _finNum(v, unit);
+      const filed = s && s.tag && !s.derived && !s.sum_of;
+      const mk = (s && s.derived ? '<span class="fin-mk">d</span>' : '') + (s && s.restated ? '<span class="fin-mk">r</span>' : '');
+      h += `<td>${v == null ? '<span style="color:var(--muted)">—</span>' :
+        `<span class="fin-v${filed ? ' filed' : ''}${v < 0 ? ' neg' : ''}" onclick="_finPop(event,'${key}','${r.key}','${p.end}')">${txt}</span>${mk}`}</td>`;
+    });
+    h += `</tr>`;
+    if (hasItems) {
+      r.items.forEach(it => {
+        h += `<tr class="item${itemsOpen && !hidden ? '' : ' hide'}"><td title="${escHtml(it.concept || '')}">${escHtml(it.label)}</td>` +
+          per.map(p => { const v = it.values[p.end]; return `<td>${v == null ? '—' : `<span class="${v < 0 ? 'fin-v neg' : ''}" style="cursor:default">${_finNum(v)}</span>`}</td>`; }).join('') + `</tr>`;
+      });
+    }
+  });
+  h += `</tbody></table></div>`;
+  if (d.period_type === 'quarterly') h += `<div class="fin-note">Quarters not filed on their own (usually Q4) are derived: full year − nine months, marked d. Quarterly figures are unaudited 10-Q figures except where derived from the audited 10-K.</div>`;
+  return h;
+}
+
+function _finFold(key, id) {
+  const k = `${key}:${id}`;
+  if (id.startsWith('items:')) {
+    const d = _fin.data[_fin.period];
+    const r = d.statements[key].lines.find(x => x.key === id.slice(6));
+    _fin.open[k] = !(_fin.open[k] ?? !!(r && r.show_items));
+  } else _fin.open[k] = !_finGroupOpen(key, id);
+  _finRender();
+}
+
+function _finExpandAll(on) {
+  const d = _fin.data[_fin.period];
+  if (!d || !d.statements) return;
+  Object.entries(d.statements).forEach(([key, st]) => {
+    _finLayout(st.lines).forEach(o => {
+      if (o.kids > 0) _fin.open[`${key}:${o.i}`] = on;
+      if (o.r.items && o.r.items.length) _fin.open[`${key}:items:${o.r.key}`] = on;
+    });
+  });
+  _finRender();
+}
+
+function _finFmtDate(iso) {
+  if (!iso) return '';
+  const dt = new Date(iso + 'T00:00:00Z');
+  return isNaN(dt) ? iso : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+function _finPop(ev, key, rkey, end) {
+  ev.stopPropagation();
+  const d = _fin.data[_fin.period];
+  const r = d.statements[key].lines.find(x => x.key === rkey);
+  const p = d.periods.find(x => x.end === end);
+  const c = r.values[end] || {};
+  const s = c.source || null;
+  const unit = r.unit === 'shares' ? null : r.unit;
+  const val = r.unit === 'shares' ? (c.value / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 1 }) + ' million shares'
+    : r.unit === 'ratio' ? _finNum(c.value, 'ratio') : r.unit === 'per_share' ? d.currency + ' ' + _finNum(c.value, 'per_share')
+    : d.currency + ' ' + _finNum(c.value) + ' million';
+  const srcLine = x => `<div class="row">${x.minus ? '<b>minus</b> ' : ''}<code>${escHtml(x.tag || '')}</code> · ${escHtml(x.form || '')} filed ${escHtml(_finFmtDate(x.filed))}${x.url ? ` · <a href="${x.url}" target="_blank" rel="noopener">open ↗</a>` : ''}</div>`;
+  let body = '';
+  if (s && s.derived) {
+    body += `<div class="row"><b>Derived:</b> ${escHtml(s.derived)}</div>`;
+    (s.sum_of || []).forEach(x => body += srcLine(x));
+  } else if (s && s.sum_of) {
+    body += `<div class="row"><b>Sum of tagged items in the filing:</b></div>`;
+    s.sum_of.forEach(x => body += srcLine(x));
+  } else if (s && s.tag) {
+    body += `<div class="row"><b>From the filing:</b> ${escHtml(s.form || '')} filed ${escHtml(_finFmtDate(s.filed))}</div>
+             <div class="row">XBRL tag <code>${escHtml((s.taxonomy ? s.taxonomy + ':' : '') + s.tag)}</code></div>
+             ${s.url ? `<div class="row"><a href="${s.url}" target="_blank" rel="noopener">Open the filing on SEC EDGAR ↗</a></div>` : ''}`;
+  } else {
+    body += `<div class="row"><b>Calculated by code</b>${c.formula ? ':' : ''}</div>${c.formula ? `<div class="row"><code>${escHtml(c.formula)}</code></div>` : ''}`;
+  }
+  if (s && s.restated) {
+    const fv = s.restated.first_value;
+    body += `<div class="row" style="margin-top:6px"><b>Restated:</b> first reported as ${escHtml(_finNum(fv, unit))} in the filing of ${escHtml(_finFmtDate(s.restated.first_filed))}; the latest filing's figure is shown.</div>`;
+  }
+  if (c.formula && s && (s.tag || s.sum_of)) body += `<div class="row" style="margin-top:4px;font-size:0.66rem">Rule: <code>${escHtml(c.formula)}</code></div>`;
+  _finClosePop();
+  const el = document.createElement('div');
+  el.className = 'fin-pop'; el.id = 'fin-pop';
+  el.innerHTML = `<button class="x" onclick="_finClosePop()">×</button><h4>${escHtml(r.label.replace(/^Memo: /, ''))}</h4>
+    <div style="color:var(--muted);font-size:0.68rem">${escHtml(p.label)} · ${escHtml(p.ended)}</div>
+    <div class="big${c.value < 0 ? '' : ''}" style="${c.value < 0 ? 'color:#f87171' : ''}">${escHtml(val)}</div>${body}`;
+  document.body.appendChild(el);
+  const rc = ev.target.getBoundingClientRect(), w = el.offsetWidth, hgt = el.offsetHeight;
+  let left = Math.min(Math.max(8, rc.right - w), window.innerWidth - w - 8);
+  let top = rc.bottom + 6; if (top + hgt > window.innerHeight - 8) top = Math.max(8, rc.top - hgt - 6);
+  el.style.left = left + 'px'; el.style.top = top + 'px';
+}
+function _finClosePop() { const e = document.getElementById('fin-pop'); if (e) e.remove(); }
+document.addEventListener('click', e => { const p = document.getElementById('fin-pop'); if (p && !p.contains(e.target)) p.remove(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') _finClosePop(); });
+window.addEventListener('scroll', _finClosePop, { passive: true });
+
+function _finChecks(d) {
+  const order = { red: 0, amber: 1, pass: 2, 'n/a': 3 };
+  const cks = [...(d.checks || [])].sort((a, b) => (order[a.status] - order[b.status]) || String(a.id).localeCompare(String(b.id)) || String(b.period).localeCompare(String(a.period)));
+  const s = d.summary || {};
+  const heading = p => { const x = (d.periods || []).find(q => q.end === p); return x ? x.ended : (p ? _finFmtDate(p) : ''); };
+  const num = (v, c) => (v === null || v === undefined || typeof v !== 'number') ? '—'
+    : (c.id === 'C2' && Math.abs(v) < 1.5 && v !== 0 ? (v * 100).toFixed(1) + '%' : _finNum(v));
+  const rowH = c => `<tr><td style="min-width:260px"><span class="fin-st ${c.status === 'n/a' ? 'na' : c.status}">${escHtml(c.status)}</span> <b style="color:var(--text)">${escHtml(c.id)}</b> ${escHtml(c.name)}
+      ${c.detail ? `<div style="color:var(--muted);font-size:0.68rem;margin-top:2px">${escHtml(String(c.detail))}</div>` : ''}</td>
+      <td>${escHtml(heading(c.period))}</td><td>${num(c.expected, c)}</td><td>${num(c.actual, c)}</td>
+      <td>${typeof c.difference === 'number' ? `<span class="${c.difference < 0 ? 'fin-v neg' : ''}" style="cursor:default">${num(c.difference, c)}</span>` : '—'}</td></tr>`;
+  const head = `<thead><tr><th>Check</th><th>Period</th><th>Expected</th><th>Actual</th><th>Difference</th></tr></thead>`;
+  const issues = cks.filter(c => c.status === 'red' || c.status === 'amber');
+  const rest = cks.filter(c => !(c.status === 'red' || c.status === 'amber'));
+  let h = `<div class="fin-note" style="margin:0 2px 10px">Every statement is tested by code: totals add up, the balance sheet balances, cash rolls forward, net income ties across statements, invested capital equals its sources, free cash flow reconciles to investors, and key lines are cross-checked with Yahoo Finance. <b style="color:var(--green)">${s.pass || 0} passed</b> · <b style="color:#f59e0b">${s.amber || 0} to review</b> · <b style="color:var(--red)">${s.red || 0} failed</b> · ${s['n/a'] || 0} not applicable.</div>`;
+  h += `<div class="fin-scroll"><table class="fin-table">${head}<tbody>`;
+  h += issues.length ? issues.map(rowH).join('') : `<tr><td colspan="5" style="color:var(--green)">No issues — every check that could run passed.</td></tr>`;
+  const openAll = !!_fin.open['checks:all'];
+  h += `<tr><td colspan="5"><span class="fin-lbl" style="cursor:pointer" onclick="_fin.open['checks:all']=!_fin.open['checks:all'];_finRender()"><span class="fin-chev${openAll ? ' open' : ''}">▶</span><span style="color:var(--gold)">${openAll ? 'Hide' : 'Show'} ${rest.length} passed / not-applicable checks</span></span></td></tr>`;
+  if (openAll) h += rest.map(rowH).join('');
+  return h + `</tbody></table></div>`;
+}
+
+function _finCSV() {
+  const d = _fin.data[_fin.period];
+  if (!d || d.error) return;
+  const q = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
+  const rows = [[`${d.name} (${d.ticker}) — ${_fin.period} statements from SEC filings, ${d.currency} millions (per-share in units, shares in millions). Built ${d.built_at} by Fintiq.`]];
+  const keys = FIN_TABS.map(t => t[0]).filter(k => d.statements[k]);
+  keys.forEach(k => {
+    const st = d.statements[k];
+    rows.push([]); rows.push([st.name, ...d.periods.map(p => `${p.label} (${p.ended})`)]);
+    st.lines.forEach(r => {
+      rows.push([r.label, ...d.periods.map(p => {
+        const v = (r.values[p.end] || {}).value;
+        if (v == null) return '';
+        return r.unit === 'ratio' ? (v * 100).toFixed(2) + '%' : r.unit === 'per_share' ? v.toFixed(4) : (v / 1e6).toFixed(r.unit === 'shares' ? 3 : 1);
+      })]);
+      (r.show_items ? r.items || [] : []).forEach(it => rows.push(['   ' + it.label, ...d.periods.map(p => it.values[p.end] == null ? '' : (it.values[p.end] / 1e6).toFixed(1))]));
+    });
+  });
+  rows.push([]); rows.push(['Checks', 'Status', 'Period', 'Expected', 'Actual', 'Difference', 'Note']);
+  (d.checks || []).forEach(c => rows.push([`${c.id} ${c.name}`, c.status, c.period, c.expected, c.actual, c.difference, c.detail || '']));
+  const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${d.ticker}_${_fin.period}_financials.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 // ── Load Fundamentals (background-task + polling) ──
@@ -2628,6 +3047,12 @@ const _paywallActive = false; // ← flip to true when ready
 // ── Fintiq AI Copilot renderer ──
 function renderCopilot(section) {
   const starters = {
+    financials: [
+      "What drove the change in operating income over these years?",
+      "How well do profits turn into free cash flow?",
+      "How is invested capital funded, and is ROIC improving?",
+      "Do any of the audit checks affect how far I can trust these figures?",
+    ],
     fundamentals: [
       "What does the ROIC tell us about capital efficiency?",
       "How do the margins compare to industry norms?",
@@ -2878,6 +3303,8 @@ async function sendChat(section) {
                   active_horizon_days:     _riskHorizon || rd.horizon_days || null,
                 };
               })()
+            : section === 'financials'
+            ? { period: _fin.period }     // the server rebuilds the audited statements itself
             : (_session[section]?.data || {}),
         messages: _chatHistory[section],
         session_ctx: buildSessionCtx(),
