@@ -189,9 +189,7 @@ EQ = [  # shareholders' equity (parent) roll-forward
 ]
 
 CF = [
-    {"key": "cash_open", "label": "Opening cash", "instant_prior": [
-        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndCashEquivalentsAtCarryingValue",
-        "CashAndCashEquivalents"]},
+    {"key": "cash_open", "label": "Opening cash", "instant_prior": None},
     {"key": "cf_ni", "label": "Net income (incl. minority)", "tags": ["ProfitLoss", "NetIncomeLoss"]},
     {"key": "cf_da", "label": "Depreciation and amortisation", "same_as": "da"},
     {"key": "cf_sbc", "label": "Share-based compensation", "default0": True, "tags": [
@@ -224,9 +222,7 @@ CF = [
         "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
         "EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
         "EffectOfExchangeRateOnCashAndCashEquivalents", "EffectOfExchangeRateChangesOnCashAndCashEquivalents"]},
-    {"key": "cash_close", "label": "Closing cash (including restricted cash)", "instant": [
-        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndCashEquivalentsAtCarryingValue",
-        "CashAndCashEquivalents"]},
+    {"key": "cash_close", "label": "Closing cash (including restricted cash)", "instant": None},
     # restricted cash sits inside the cash flow's closing cash but not in balance-sheet cash; showing it
     # tells investors how much cash is not freely available (liquidity)
     {"key": "cf_restricted", "label": "Less: restricted cash", "kind": "calc", "calc": "cash - cash_close"},
@@ -424,9 +420,34 @@ def build(ticker: str, store: bool = True) -> dict:
     return out
 
 
+# Cash as the cash flow statement defines it, widest first. Opening and closing cash must use the SAME
+# definition (a company selling a business reports cash "including disposal group" for a while, e.g. Etsy).
+CF_CASH_TAGS = [
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
+    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+    "CashAndCashEquivalentsAtCarryingValueIncludingDiscontinuedOperations",
+    "CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents", "Cash"]
+
+
+def _cf_cash(F, e, e_prior):
+    """(close value, close source, open value, open source) using one cash definition at both dates."""
+    if e_prior:
+        for tag in CF_CASH_TAGS:
+            c, cs = F.pick([tag], e, "instant")
+            o, os_ = F.pick([tag], e_prior, "instant")
+            if c is not None and o is not None:
+                return c, cs, o, os_
+    c, cs = F.pick(CF_CASH_TAGS, e, "instant")
+    o, os_ = F.pick(CF_CASH_TAGS, e_prior, "instant") if e_prior else (None, None)
+    return c, cs, o, os_
+
+
 def _line_value(F, ln, e, e_prior, kind, v):
     unit = ln.get("unit")
     k = ln.get("kind", "tag")
+    if ln["key"] in ("cash_open", "cash_close"):
+        c, cs, o, os_ = _cf_cash(F, e, e_prior)
+        return (o, os_, None) if ln["key"] == "cash_open" else (c, cs, None)
     if "same_as" in ln:
         return v.get(ln["same_as"]), None, f"= {ln['same_as']}"
     if "instant_prior" in ln:
